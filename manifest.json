@@ -1,19 +1,23 @@
 {
-  "name": "EV Cockpit iOS",
+  "id": "./",
+  "name": "EV Cockpit",
   "short_name": "EV Cockpit",
-  "start_url": "/",
+  "description": "Panel de conducción EV con velocidad, límites y señales próximas.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0B0F14",
   "theme_color": "#0B0F14",
   "orientation": "any",
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "./icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icon-512.png",
+      "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

@@ -2,12 +2,9 @@
 <html lang="es">
 <head>
  <meta charset="UTF-8" />
-<!-- This site is hosted on Netlify. Anyone can build and deploy a site
-     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=39cf6035-98f2-4606-a927-8ecea59db572
-     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
- <link rel="manifest" href="manifest.json" />
- <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+ <link rel="manifest" href="./manifest.json" />
+ <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="EV Cockpit" />
@@ -87,7 +84,12 @@
  <script src="road-data.js"></script>
  <script src="app.js"></script>
  <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' })
+          .catch(error => console.error('No se pudo registrar el Service Worker:', error));
+      });
+    }
  </script>
 </body>
 </html>
