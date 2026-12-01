@@ -1,0 +1,360 @@
+let distMeters = parseFloat(localStorage.getItem('pwa_dist') || '0');
+let tripSeconds = parseInt(localStorage.getItem('pwa_sec') || '0', 10);
+let lastPos = null;
+let currentHeading = null;
+let currentSpeedKmh = 0;
+let currentLimit = null;
+let voiceEnabled = true;
+
+let latestFix = null;
+let headingFix = null;
+let mapCenter = null;
+let roadData = null;
+let mapLoading = false;
+let retryMapAt = 0;
+let mapFailures = 0;
+let retryMapTimer = null;
+let previousWay = null;
+let previousDirection = null;
+let gpsExpiry = null;
+let mapRequestPoint = null;
+
+// Control anti-repetición de voz
+let lastSpeedAlertTime = null;
+const announcedEvents = new Set();
+
+// Mantener la pantalla encendida mientras EV Cockpit esté visible.
+// Screen Wake Lock funciona en navegadores compatibles (iOS/iPadOS 16.4+
+// y Android moderno). El sistema puede liberarlo al ocultar la PWA o ahorrar batería.
+let screenWakeLock = null;
+let wakeLockRequestPending = false;
+let wakeLockUnsupported = !('wakeLock' in navigator);
+let speechWasUnlocked = false;
+
+function updateWakeLockStatus(message) {
+  const el = document.getElementById('wakeStatus');
+  if (el) el.textContent = message;
+}
+
+async function keepScreenAwake() {
+  if (document.visibilityState !== 'visible') return;
+  if (wakeLockUnsupported) {
+    updateWakeLockStatus('Pantalla siempre activa no compatible');
+    return;
+  }
+  if (screenWakeLock && !screenWakeLock.released) {
+    updateWakeLockStatus('Pantalla activa');
+    return;
+  }
+  if (wakeLockRequestPending) return;
+
+  wakeLockRequestPending = true;
+  try {
+    screenWakeLock = await navigator.wakeLock.request('screen');
+    screenWakeLock.addEventListener('release', () => {
+      screenWakeLock = null;
+      updateWakeLockStatus(document.visibilityState === 'visible'
+        ? 'Reactivando pantalla…' : 'Pantalla en reposo');
+    }, { once: true });
+    updateWakeLockStatus('Pantalla activa');
+  } catch (error) {
+    screenWakeLock = null;
+    const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
+    updateWakeLockStatus(denied ? 'Permiso de pantalla no disponible' : 'No se pudo mantener activa');
+  } finally {
+    wakeLockRequestPending = false;
+  }
+}
+
+// Reintentar al volver a la PWA: iOS y Android liberan el bloqueo al pasar
+// a segundo plano y exigen solicitarlo de nuevo al recuperar visibilidad.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') keepScreenAwake();
+  else updateWakeLockStatus('Pantalla en reposo');
+});
+window.addEventListener('pageshow', keepScreenAwake);
+window.addEventListener('focus', keepScreenAwake);
+
+// Primer intento al cargar y nuevos intentos ante interacción del usuario.
+document.addEventListener('DOMContentLoaded', keepScreenAwake, { once: true });
+document.addEventListener('pointerdown', keepScreenAwake);
+
+// Desbloquear la síntesis de voz en iOS tras la primera interacción.
+function unlockIosFeatures() {
+  keepScreenAwake();
+  if (speechWasUnlocked) return;
+  speechWasUnlocked = true;
+  if (voiceEnabled && 'speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance('');
+    window.speechSynthesis.speak(u);
+  }
+}
+document.addEventListener('touchstart', unlockIosFeatures, { once: true, passive: true });
+document.addEventListener('click', unlockIosFeatures, { once: true });
+
+function speak(text) {
+  if (!voiceEnabled || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const msg = new SpeechSynthesisUtterance(text);
+  msg.lang = 'es-ES';
+  msg.rate = 1.05;
+  window.speechSynthesis.speak(msg);
+}
+
+function toggleVoice() {
+  voiceEnabled = !voiceEnabled;
+  const btn = document.getElementById('voiceBtn');
+  btn.textContent = voiceEnabled ? '🔊 Voz ON' : '🔇 Voz OFF';
+  btn.classList.toggle('muted', !voiceEnabled);
+  if (voiceEnabled) speak('Avisos por voz activados');
+}
+
+setInterval(() => {
+  if (currentSpeedKmh >= 3) {
+    tripSeconds++;
+    localStorage.setItem('pwa_sec', tripSeconds);
+  }
+  updateTripUI();
+}, 1000);
+
+function updateTripUI() {
+  const km = distMeters / 1000;
+  const hrs = tripSeconds / 3600;
+  const avg = (tripSeconds >= 5 && km >= 0.01) ? Math.round(km / hrs) : 0;
+  const mins = Math.floor(tripSeconds / 60).toString().padStart(2, '0');
+  const secs = (tripSeconds % 60).toString().padStart(2, '0');
+
+  document.getElementById('distVal').textContent = `${km.toFixed(1)} km`;
+  document.getElementById('avgVal').textContent = `${avg} km/h`;
+  document.getElementById('timeVal').textContent = `${mins}:${secs}`;
+}
+
+function resetTrip() {
+  distMeters = 0; tripSeconds = 0; lastPos = null;
+  announcedEvents.clear();
+  localStorage.setItem('pwa_dist', '0');
+  localStorage.setItem('pwa_sec', '0');
+  updateTripUI();
+  speak('Viaje reiniciado');
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function bearingTo(lat1, lon1, lat2, lon2) {
+  const y = Math.sin((lon2 - lon1) * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180);
+  const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+            Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos((lon2 - lon1) * Math.PI / 180);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+async function fetchOsmData(point) {
+  if (!point || mapLoading || Date.now() < retryMapAt || navigator.onLine === false ||
+      (mapCenter && haversine(point.lat, point.lon, mapCenter.lat, mapCenter.lon) < 600)) return;
+  clearTimeout(retryMapTimer);
+  mapLoading = true;
+  const center = { lat: Number(point.lat.toFixed(3)), lon: Number(point.lon.toFixed(3)) };
+  mapRequestPoint = center;
+  try {
+    for (const { endpoint, regional } of mapProviders(center)) {
+      if (navigator.onLine === false) break;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 11000);
+      try {
+        const res = await fetch(overpassUrl(center, endpoint), { signal: controller.signal, referrerPolicy: 'origin' });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (!Array.isArray(data?.elements) || data.remark) continue;
+        const roads = prepareRoads(data.elements);
+        if (regional && !roads.segments.length) continue;
+        // Ignore a slow response if the vehicle has already moved far from its query area.
+        if (latestFix && haversine(latestFix.lat, latestFix.lon, center.lat, center.lon) > ROAD_RADIUS * 0.8) continue;
+        roadData = roads;
+        mapCenter = center;
+        mapFailures = 0;
+        retryMapAt = 0;
+        return;
+      } catch {
+        continue;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    mapFailures++;
+    const delay = Math.min(30000 * 2 ** (mapFailures - 1), 120000);
+    retryMapAt = Date.now() + delay;
+    retryMapTimer = setTimeout(() => fetchOsmData(latestFix), delay);
+  } finally {
+    mapLoading = false;
+    evaluateRoad(latestFix);
+  }
+}
+
+window.addEventListener('online', () => {
+  retryMapAt = 0;
+  fetchOsmData(latestFix);
+  evaluateRoad(latestFix);
+});
+window.addEventListener('offline', () => evaluateRoad(latestFix));
+
+function evaluateRoad(point) {
+  const coverage = point && mapCenter ? haversine(point.lat, point.lon, mapCenter.lat, mapCenter.lon) : Infinity;
+  const roadsAvailable = !!roadData?.segments?.length;
+  const match = point && roadsAvailable && coverage <= ROAD_RADIUS - 80
+    ? matchRoad(point, currentHeading, roadData.segments, previousWay, previousDirection) : null;
+
+  if (match) {
+    previousWay = match.segment.way.id;
+    if (match.direction !== null) previousDirection = match.direction;
+  }
+
+  const tags = match?.segment?.way?.tags;
+  let roadName = 'Sin posición fiable';
+  if (match) roadName = tags.name || tags.ref || 'Vía sin nombre';
+  else if (coverage <= ROAD_RADIUS - 80) roadName = roadsAvailable ? 'Vía no identificada con fiabilidad' : 'Sin vías en el mapa de esta zona';
+  else if (point && navigator.onLine === false) roadName = 'Sin conexión para cargar el mapa';
+  else if (point && mapLoading && !mapFailures) roadName = 'Cargando datos de vía…';
+  else if (point) roadName = 'Mapa no disponible · Reintentando';
+  document.getElementById('roadName').textContent = roadName;
+  document.getElementById('roadName').title = roadName;
+
+  const limit = match ? roadLimit(match) : null;
+  const isSpeeding = limit !== null && currentSpeedKmh > limit;
+  if (!isSpeeding || limit !== currentLimit) lastSpeedAlertTime = null;
+  currentLimit = limit;
+  const limitSign = document.getElementById('limitSign');
+  limitSign.textContent = limit ?? '—';
+  limitSign.classList.toggle('unavailable', limit === null);
+  document.getElementById('limitCaption').textContent = limit === null ? 'Límite no disponible' : `Límite: ${limit} km/h`;
+  document.getElementById('speedNum').classList.toggle('alert', isSpeeding);
+  const speedWarning = document.getElementById('speedWarning');
+  const warningText = isSpeeding ? 'Límite superado' : '';
+  if (speedWarning.textContent !== warningText) speedWarning.textContent = warningText;
+
+  // Signs are projected along the connected road in the direction of travel.
+  // We do not invent a direction when GPS course is unavailable or a junction is ambiguous.
+  const path = match?.direction !== null && match?.direction !== undefined && roadsAvailable &&
+    coverage <= ROAD_RADIUS - RADAR_RANGE
+      ? followRoad(match, roadData.byNode, RADAR_RANGE) : [];
+  const events = path.length ? upcomingRoadEvents(path, roadData) : [];
+  const radar = events.find(event => event.radar) || null;
+  const radarBox = document.getElementById('radarBox');
+  radarBox.style.display = radar ? 'block' : 'none';
+  if (radar) radarBox.textContent = `📷 RADAR · ${Math.round(radar.distance)} m`;
+
+  const signs = events.filter(event => !event.radar).slice(0, 5);
+  const upcomingBox = document.getElementById('upcomingBox');
+  upcomingBox.replaceChildren();
+  if (!signs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'upcoming-empty';
+    empty.textContent = !match ? 'Esperando identificación de vía y sentido' :
+      match.direction === null ? 'Detectando sentido de marcha…' : 'No hay señales cartografiadas próximas';
+    upcomingBox.appendChild(empty);
+  } else {
+    signs.forEach(event => {
+      const item = document.createElement('div');
+      item.className = 'upcoming-item';
+      item.textContent = `${event.label} · ${Math.max(0, Math.round(event.distance))} m`;
+      item.title = event.signCode ? `Señal ${event.signCode} · OpenStreetMap` : 'Elemento cartografiado en OpenStreetMap';
+      upcomingBox.appendChild(item);
+    });
+  }
+
+  const speech = window.speechSynthesis;
+  const newSpeedAlert = isSpeeding && lastSpeedAlertTime === null;
+  if (!voiceEnabled || !speech || (speech.speaking && !newSpeedAlert)) return;
+  const messages = [];
+  const now = Date.now();
+  if (isSpeeding && (newSpeedAlert || now - lastSpeedAlertTime >= 20000)) {
+    lastSpeedAlertTime = now;
+    messages.push(`Límite superado. Máximo ${currentLimit} kilómetros por hora`);
+  }
+  const next = events.find(event => event.distance <= 220 && !announcedEvents.has(event.id));
+  if (next) {
+    announcedEvents.add(next.id);
+    const limitText = next.radar && next.limit ? `, límite de ${next.limit} kilómetros por hora` : '';
+    messages.push(`${next.label} a ${Math.round(next.distance)} metros${limitText}`);
+  }
+  if (messages.length) speak(messages.join('. '));
+}
+
+function clearPosition(status) {
+  clearTimeout(gpsExpiry);
+  latestFix = null;
+  headingFix = null;
+  lastPos = null;
+  currentHeading = null;
+  previousDirection = null;
+  currentSpeedKmh = 0;
+  const gpsStatus = document.getElementById('gpsStatus');
+  gpsStatus.textContent = status;
+  gpsStatus.style.color = '#FFAB40';
+  document.getElementById('speedNum').textContent = '—';
+  evaluateRoad(null);
+}
+
+if ('geolocation' in navigator) {
+  navigator.geolocation.watchPosition((pos) => {
+    const { latitude, longitude, speed, heading, accuracy } = pos.coords;
+    if (accuracy > 30) {
+      clearPosition('GPS impreciso');
+      return;
+    }
+
+    document.getElementById('gpsStatus').textContent = `GPS OK (±${Math.round(accuracy)}m)`;
+    document.getElementById('gpsStatus').style.color = '#00E676';
+    const point = { lat: latitude, lon: longitude, accuracy, time: pos.timestamp };
+    let measuredSpeed = speed;
+    if (Number.isFinite(heading) && speed > 0.8) {
+      currentHeading = heading;
+      headingFix = point;
+    } else if (Number.isFinite(speed) && speed <= 0.8) {
+      // Preserve the last reliable course while stopped at a junction; it expires with GPS.
+      headingFix = point;
+    } else {
+      if (!headingFix || point.time - headingFix.time > 12000) {
+        headingFix = point;
+        currentHeading = null;
+      }
+      const moved = haversine(headingFix.lat, headingFix.lon, point.lat, point.lon);
+      const elapsed = (point.time - headingFix.time) / 1000;
+      if (elapsed > 0 && moved >= Math.max(6, Math.min(accuracy, 18), Math.min(headingFix.accuracy, 18)) && moved / elapsed <= 65) {
+        currentHeading = bearingTo(headingFix.lat, headingFix.lon, point.lat, point.lon);
+        if (!Number.isFinite(speed)) measuredSpeed = moved / elapsed;
+        headingFix = point;
+      } else if (!Number.isFinite(speed) && elapsed <= 3 && currentHeading !== null) {
+        measuredSpeed = currentSpeedKmh / 3.6;
+      } else if (elapsed > 12) {
+        currentHeading = null;
+      }
+    }
+
+    currentSpeedKmh = measuredSpeed > 0.6 ? Math.round(measuredSpeed * 3.6) : 0;
+    document.getElementById('speedNum').textContent = Number.isFinite(measuredSpeed) ? currentSpeedKmh : '—';
+
+    if (lastPos && currentSpeedKmh >= 3) {
+      const distance = haversine(lastPos.lat, lastPos.lon, latitude, longitude);
+      if (distance >= 1.5 && distance <= 150) {
+        distMeters += distance;
+        localStorage.setItem('pwa_dist', distMeters);
+      }
+    }
+    lastPos = point;
+    latestFix = point;
+    clearTimeout(gpsExpiry);
+    gpsExpiry = setTimeout(() => clearPosition('Sin señal GPS'), 12000);
+
+    fetchOsmData(point);
+    evaluateRoad(point);
+  }, error => {
+    clearPosition(error.code === 1 ? 'Permite la ubicación' : 'Sin señal GPS');
+  }, { enableHighAccuracy: true, maximumAge: 500, timeout: 10000 });
+} else {
+  clearPosition('GPS no disponible');
+}

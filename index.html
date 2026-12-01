@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+ <meta charset="UTF-8" />
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=39cf6035-98f2-4606-a927-8ecea59db572
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+ <link rel="manifest" href="manifest.json" />
+ <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+ <meta name="apple-mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+ <meta name="apple-mobile-web-app-title" content="EV Cockpit" />
+ <title>EV Cockpit iOS</title>
+ <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { background: #0B0F14; color: #fff; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); overflow: hidden; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; background: #131A24; padding: 10px 14px; border-radius: 14px; gap: 8px; }
+    .road-name { font-weight: 800; font-size: 15px; color: #E2E8F0; text-align: center; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .main { display: flex; align-items: center; justify-content: space-around; flex: 1; gap: 14px; }
+    .trip-col { display: flex; flex-direction: column; gap: 12px; background: #131A24; padding: 14px; border-radius: 16px; min-width: 125px; }
+    .metric-label { font-size: 10px; color: #8FA3BF; font-weight: 700; }
+    .metric-val { font-size: 17px; font-weight: 800; }
+    .speed-box { text-align: center; }
+    .speed-num { font-size: 86px; font-weight: 900; line-height: 1; color: #20D9FF; transition: color 0.2s; }
+    .speed-num.alert { color: #FF3B30; }
+    .speed-warning { min-height: 2.5em; margin-top: 8px; color: #FF847D; font-size: 13px; font-weight: 800; }
+    .speed-warning:not(:empty) { background: #351A20; border-radius: 8px; padding: 6px 10px; }
+    .signs-col { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 135px; }
+    .limit-box { display: grid; justify-items: center; gap: 6px; text-align: center; }
+    .limit-sign { width: 66px; height: 66px; border-radius: 50%; background: #fff; border: 6px solid #D50000; color: #000; display: flex; align-items: center; justify-content: center; font-size: 25px; font-weight: 900; }
+    .limit-sign.unavailable { border-color: #455A64; background: #131A24; color: #8FA3BF; }
+    .limit-caption { max-width: 120px; font-size: 11px; font-weight: 800; color: #B4C3D7; }
+    .radar-alert { background: rgba(255, 59, 48, 0.25); border: 1px solid #FF3B30; color: #FF6B61; padding: 6px 10px; border-radius: 10px; font-size: 13px; font-weight: 800; width: 100%; text-align: center; display: none; }
+    .upcoming-title { width: 100%; color: #8FA3BF; font-size: 10px; font-weight: 900; letter-spacing: .04em; text-align: center; }
+    .upcoming-item { background: #1C2533; padding: 6px 8px; border-radius: 10px; font-size: 12px; font-weight: 800; width: 100%; text-align: center; }
+    .upcoming-empty { color: #8FA3BF; font-size: 10px; line-height: 1.3; text-align: center; width: 100%; padding: 4px; }
+    .btn-group { display: flex; gap: 6px; }
+    .map-credit { color: #8FA3BF; font-size: 10px; text-align: center; padding-bottom: 4px; }
+    .map-credit a { color: inherit; }
+    .wake-status { color: #8FA3BF; margin-left: 8px; }
+    button { background: #2979FF; color: #fff; border: none; padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    button.muted { background: #455A64; }
+    @media (max-width: 520px) {
+      body { min-height: 100dvh; height: auto; overflow: auto; }
+      .main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 18px 0; }
+      .trip-col { grid-column: 1 / -1; grid-row: 2; flex-direction: row; justify-content: space-around; }
+      .signs-col { min-width: 0; }
+      .speed-num { font-size: clamp(48px, 17vw, 86px); }
+    }
+ </style>
+</head>
+<body>
+ <div class="top-bar">
+ <span id="gpsStatus" style="font-size:11px; color:#FFAB40; font-weight:700;">Iniciando GPS...</span>
+ <span id="roadName" class="road-name">Localizando vía...</span>
+ <div class="btn-group">
+ <button id="voiceBtn" onclick="toggleVoice()">🔊 Voz ON</button>
+ <button onclick="resetTrip()" style="background:#334155;">Reset</button>
+ </div>
+ </div>
+
+ <div class="main">
+ <div class="trip-col">
+ <div><div class="metric-label">DISTANCIA</div><div id="distVal" class="metric-val">0.0 km</div></div>
+ <div><div class="metric-label">VEL. MEDIA</div><div id="avgVal" class="metric-val">0 km/h</div></div>
+ <div><div class="metric-label">TIEMPO</div><div id="timeVal" class="metric-val">00:00</div></div>
+ </div>
+
+ <div class="speed-box">
+ <div id="speedNum" class="speed-num">—</div>
+ <div style="color:#8FA3BF; font-weight:700; font-size:13px;">km/h</div>
+ <div id="speedWarning" class="speed-warning" role="status"></div>
+ </div>
+
+ <div class="signs-col">
+ <div class="limit-box">
+ <div id="limitSign" class="limit-sign unavailable" aria-hidden="true">—</div>
+ <div id="limitCaption" class="limit-caption">Límite no disponible</div>
+ </div>
+ <div id="radarBox" class="radar-alert">📷 RADAR -- m</div>
+ <div id="upcomingBox" style="width:100%; display:flex; flex-direction:column; gap:6px;"></div>
+ </div>
+ </div>
+
+ <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span></footer>
+ <script src="road-data.js"></script>
+ <script src="app.js"></script>
+ <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+ </script>
+</body>
+</html>
