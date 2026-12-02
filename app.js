@@ -312,6 +312,8 @@ function clearPosition(status) {
   gpsStatus.textContent = status;
   gpsStatus.style.color = '#FFAB40';
   document.getElementById('speedNum').textContent = '—';
+  const obdGpsSpeed = document.getElementById('obdGpsSpeed');
+  if (obdGpsSpeed) obdGpsSpeed.textContent = '—';
   evaluateRoad(null);
 }
 
@@ -353,6 +355,8 @@ if ('geolocation' in navigator) {
 
     currentSpeedKmh = measuredSpeed > 0.6 ? Math.round(measuredSpeed * 3.6) : 0;
     document.getElementById('speedNum').textContent = Number.isFinite(measuredSpeed) ? currentSpeedKmh : '—';
+    const obdGpsSpeed = document.getElementById('obdGpsSpeed');
+    if (obdGpsSpeed) obdGpsSpeed.textContent = Number.isFinite(measuredSpeed) ? `${currentSpeedKmh}` : '—';
 
     if (lastPos && currentSpeedKmh >= 3) {
       const distance = haversine(lastPos.lat, lastPos.lon, latitude, longitude);
