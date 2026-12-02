@@ -22,3 +22,11 @@ LIMITACIONES Y SEGURIDAD
 - Esta compilación no consulta datos privados ni oficiales de DGT en tiempo real.
 - Los límites y señales mostrados son apoyo orientativo. La señalización física y las normas vigentes siempre prevalecen.
 - No se ha probado físicamente en el vehículo.
+
+
+EV COCKPIT V12 - AJUSTE DEL PANEL OBD
+- Panel OBD reducido: elimina las líneas RAW de la vista normal y compacta los cuatro indicadores y el control BLE.
+- Panel de test oculto: cinco pulsaciones sobre el número de versión del pie de página lo muestran/ocultan.
+- El panel de test presenta dispositivo, estado BLE, UUID de servicio y canales RX/TX, bytes RAW de F22F/F228/F229, registro y consulta manual de PIDs.
+- El panel de test no se abre automáticamente y no altera el funcionamiento del GPS, mapas, señales ni alertas.
+- Versión V12; caché del Service Worker actualizada a ev-cockpit-pwa-v12.

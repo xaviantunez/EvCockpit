@@ -48,10 +48,27 @@
   };
   const setText = (id, value) => { const node = el(id); if (node) node.textContent = value; };
 
+  function updateTestPanel() {
+    setText('obdTestDevice', state.device?.name || '—');
+    setText('obdTestConnection', state.connected ? 'Conectado' : (state.connecting ? 'Conectando' : 'Desconectado'));
+    setText('obdTestService', state.service?.uuid || '—');
+    setText('obdTestChars', state.rx && state.tx ? `${state.rx.uuid} / ${state.tx.uuid}` : '—');
+  }
+
+  function toggleTestPanel(force) {
+    const panel = el('obdTestPanel');
+    if (!panel) return;
+    const show = typeof force === 'boolean' ? force : !panel.classList.contains('visible');
+    panel.classList.toggle('visible', show);
+    panel.setAttribute('aria-hidden', String(!show));
+    if (show) updateTestPanel();
+  }
+
   function renderStatus(message, connected = state.connected) {
     setText('obdStatus', message);
     const dot = el('obdDot');
     if (dot) dot.classList.toggle('connected', connected);
+    updateTestPanel();
     const btn = el('obdConnectBtn');
     if (btn) {
       btn.textContent = state.connecting ? 'Conectando…' : (connected ? 'Desconectar OBD' : 'Conectar OBD');
@@ -205,6 +222,7 @@
       state.connecting = false;
       renderStatus(`Conectado: ${device.name || 'Vgate BLE'}`, true);
       addLog(`BLE conectado · servicio ${state.service.uuid} · RX ${state.rx.uuid} · TX ${state.tx.uuid}`);
+      updateTestPanel();
       await initializeElm();
       addLog('ELM327 inicializado · cabecera de solicitud 7A1 / sin filtro de respuesta');
       await pollOnce();
@@ -241,6 +259,7 @@
       try { device.gatt.disconnect(); } catch (_) {}
     }
     renderStatus('OBD desconectado', false);
+    updateTestPanel();
     setText('obdUpdated', 'Sin datos en directo');
     setText('obdSoc', '—');
     setText('obdInstant', '—');
@@ -275,6 +294,14 @@
     });
     const copyBtn = el('obdCopyBtn');
     if (copyBtn) copyBtn.addEventListener('click', copyLog);
+    const pollBtn = el('obdTestPoll');
+    if (pollBtn) pollBtn.addEventListener('click', () => { if (state.connected) pollOnce(); else addLog('TEST: conecta primero el adaptador BLE.'); });
+    const closeTest = el('obdTestClose');
+    if (closeTest) closeTest.addEventListener('click', () => toggleTestPanel(false));
+    // Acceso discreto: cinco pulsaciones sobre la versión del footer abren el panel oculto.
+    const version = el('appVersion');
+    let taps = 0, tapTimer = null;
+    if (version) version.addEventListener('click', () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } });
     if (!navigator.bluetooth) renderStatus('BLE no disponible aquí', false);
     else renderStatus('OBD sin conectar', false);
     addLog('Módulo BLE listo. Lecturas Mode 22 configuradas: F22F, F228, F229.');

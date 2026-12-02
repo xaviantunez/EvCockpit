@@ -50,21 +50,26 @@
     .btn-group { display: flex; gap: 6px; }
     .map-credit { color: #8FA3BF; font-size: 10px; text-align: center; padding-bottom: 4px; }
     .map-credit a { color: inherit; }
-    .obd-strip { display:grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap:8px; background:#101923; border:1px solid #263648; border-radius:13px; padding:8px 10px; margin:0 0 6px; }
+    .obd-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:5px 7px; margin:0 0 5px; }
     .obd-cell { min-width:0; text-align:center; }
-    .obd-label { color:#8FA3BF; font-size:9px; font-weight:800; letter-spacing:.04em; }
-    .obd-value { color:#EAF3FF; font-size:15px; font-weight:900; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .obd-control { display:flex; align-items:center; justify-content:space-between; gap:8px; grid-column:1/-1; border-top:1px solid #263648; padding-top:7px; }
-    .obd-status { color:#AAB9CC; font-size:10px; font-weight:700; display:flex; align-items:center; gap:6px; min-width:0; }
-    .obd-dot { width:7px; height:7px; border-radius:50%; background:#78909C; flex:0 0 auto; }
+    .obd-label { color:#8FA3BF; font-size:8px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
+    .obd-value { color:#EAF3FF; font-size:13px; font-weight:900; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .obd-control { display:flex; align-items:center; justify-content:space-between; gap:6px; grid-column:1/-1; border-top:1px solid #263648; margin-top:3px; padding-top:4px; }
+    .obd-status { color:#AAB9CC; font-size:9px; font-weight:700; display:flex; align-items:center; gap:5px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .obd-dot { width:6px; height:6px; border-radius:50%; background:#78909C; flex:0 0 auto; }
     .obd-dot.connected { background:#00E676; box-shadow:0 0 8px #00E67688; }
-    .obd-raw { color:#8FA3BF; font-size:9px; line-height:1.35; margin-top:3px; overflow-wrap:anywhere; }
-    .obd-tools { display:flex; gap:6px; }
-    .obd-tools button { padding:7px 9px; font-size:10px; }
-    .obd-details { grid-column:1/-1; color:#8FA3BF; font-size:10px; }
-    .obd-details summary { cursor:pointer; padding:4px 0; }
-    .obd-log { max-height:90px; overflow:auto; white-space:pre-wrap; font:9px/1.35 ui-monospace,monospace; color:#B8C7D9; background:#080D13; padding:7px; border-radius:7px; }
-    @media (max-width:520px) { .obd-strip { margin-bottom:6px; } .obd-value { font-size:13px; } }
+    .obd-tools { display:flex; gap:5px; flex:0 0 auto; }
+    .obd-tools button { padding:5px 7px; font-size:9px; }
+    .obd-details { display:none; }
+    .obd-test-panel { display:none; grid-column:1/-1; background:#080D13; border:1px solid #35506b; border-radius:9px; padding:8px; color:#B8C7D9; font-size:10px; }
+    .obd-test-panel.visible { display:block; }
+    .obd-test-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; color:#20D9FF; font-weight:900; }
+    .obd-test-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; margin-bottom:7px; }
+    .obd-test-grid span { overflow-wrap:anywhere; }
+    .obd-log { max-height:115px; overflow:auto; white-space:pre-wrap; font:9px/1.35 ui-monospace,monospace; color:#B8C7D9; background:#05090e; padding:6px; border-radius:6px; margin-top:6px; }
+    .obd-test-actions { display:flex; gap:6px; flex-wrap:wrap; }
+    .obd-test-actions button { padding:5px 8px; font-size:9px; }
+    @media (max-width:520px) { .obd-strip { margin-bottom:5px; } .obd-value { font-size:12px; } .obd-label { font-size:7px; } }
 
     .update-banner { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 9999; display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #172536; border: 1px solid #20D9FF; border-radius: 14px; box-shadow: 0 6px 24px #0009; color: #fff; font-size: 13px; }
     .update-banner.visible { display: flex; }
@@ -119,17 +124,27 @@
  </div>
 
  <section class="obd-strip" aria-label="Telemetría OBD del vehículo">
-   <div class="obd-cell"><div class="obd-label">BATERÍA · SOC</div><div id="obdSoc" class="obd-value">—</div><div id="obdRawSoc" class="obd-raw">PID F22F · sin lectura</div></div>
-   <div class="obd-cell"><div class="obd-label">CONSUMO INSTANTÁNEO</div><div id="obdInstant" class="obd-value">—</div><div id="obdRawVoltage" class="obd-raw">F228 · tensión raw: —</div></div>
-   <div class="obd-cell"><div class="obd-label">CONSUMO MEDIO</div><div id="obdAverage" class="obd-value">—</div><div id="obdRawCurrent" class="obd-raw">F229 · corriente raw: —</div></div>
-   <div class="obd-cell"><div class="obd-label">VELOCIDAD GPS</div><div id="obdGpsSpeed" class="obd-value">—</div><div class="obd-raw">km/h</div></div>
+   <div class="obd-cell"><div class="obd-label">BATERÍA · SOC</div><div id="obdSoc" class="obd-value">—</div></div>
+   <div class="obd-cell"><div class="obd-label">CONSUMO INST.</div><div id="obdInstant" class="obd-value">—</div></div>
+   <div class="obd-cell"><div class="obd-label">CONSUMO MEDIO</div><div id="obdAverage" class="obd-value">—</div></div>
+   <div class="obd-cell"><div class="obd-label">VEL. GPS</div><div id="obdGpsSpeed" class="obd-value">—</div></div>
    <div class="obd-control">
      <div class="obd-status"><span id="obdDot" class="obd-dot"></span><span id="obdStatus">OBD sin conectar</span></div>
-     <div class="obd-tools"><button id="obdCopyBtn" type="button" class="muted">Copiar registro</button><button id="obdConnectBtn" type="button">Conectar OBD</button></div>
+     <div class="obd-tools"><button id="obdConnectBtn" type="button">Conectar OBD</button></div>
    </div>
-   <details class="obd-details"><summary>Datos técnicos recibidos · <span id="obdUpdated">Sin datos en directo</span></summary><pre id="obdLog" class="obd-log">Esperando conexión…</pre></details>
+   <div id="obdTestPanel" class="obd-test-panel" aria-hidden="true">
+     <div class="obd-test-head"><span>DIAGNÓSTICO OBD · PANEL DE TEST</span><button id="obdTestClose" class="muted" type="button">Cerrar</button></div>
+     <div class="obd-test-grid">
+       <span>Adaptador: <b id="obdTestDevice">—</b></span><span>Estado: <b id="obdTestConnection">Desconectado</b></span>
+       <span>Servicio BLE: <b id="obdTestService">—</b></span><span>Canales RX/TX: <b id="obdTestChars">—</b></span>
+       <span>PID F22F SOC: <b id="obdRawSoc">sin lectura</b></span><span>PID F228 tensión: <b id="obdRawVoltage">sin lectura</b></span>
+       <span>PID F229 corriente: <b id="obdRawCurrent">sin lectura</b></span><span>Última lectura: <b id="obdUpdated">Sin datos</b></span>
+     </div>
+     <div class="obd-test-actions"><button id="obdTestPoll" type="button">Consultar PIDs ahora</button><button id="obdCopyBtn" type="button" class="muted">Copiar diagnóstico</button></div>
+     <pre id="obdLog" class="obd-log">Esperando conexión…</pre>
+   </div>
  </section>
- <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span class="app-version" aria-label="Versión compilada">V11</span></footer>
+ <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V12</span></footer>
  <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
    <div class="update-banner-text"><strong>Nueva versión disponible</strong><br>Actualiza EV Cockpit sin reinstalar.</div>
    <button id="updateNowBtn" type="button">Actualizar</button>
