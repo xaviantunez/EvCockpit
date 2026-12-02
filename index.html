@@ -50,6 +50,12 @@
     .btn-group { display: flex; gap: 6px; }
     .map-credit { color: #8FA3BF; font-size: 10px; text-align: center; padding-bottom: 4px; }
     .map-credit a { color: inherit; }
+
+    .update-banner { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 9999; display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #172536; border: 1px solid #20D9FF; border-radius: 14px; box-shadow: 0 6px 24px #0009; color: #fff; font-size: 13px; }
+    .update-banner.visible { display: flex; }
+    .update-banner-text { line-height: 1.35; }
+    .update-banner button { flex: 0 0 auto; white-space: nowrap; background: #20D9FF; color: #07111A; }
+
     .wake-status { color: #8FA3BF; margin-left: 8px; }
     button { background: #2979FF; color: #fff; border: none; padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
     button.muted { background: #455A64; }
@@ -97,13 +103,53 @@
  </div>
 
  <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span></footer>
+ <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
+   <div class="update-banner-text"><strong>Nueva versión disponible</strong><br>Actualiza EV Cockpit sin reinstalar.</div>
+   <button id="updateNowBtn" type="button">Actualizar</button>
+ </div>
  <script src="road-data.js"></script>
  <script src="app.js"></script>
  <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { scope: './' })
-          .catch(error => console.error('No se pudo registrar el Service Worker:', error));
+      let waitingWorker = null;
+      let refreshing = false;
+      const updateBanner = document.getElementById('updateBanner');
+      const updateNowBtn = document.getElementById('updateNowBtn');
+      function showUpdate(worker) {
+        waitingWorker = worker;
+        updateBanner.classList.add('visible');
+      }
+      updateNowBtn.addEventListener('click', () => {
+        if (!waitingWorker) return;
+        updateNowBtn.disabled = true;
+        updateNowBtn.textContent = 'Actualizando…';
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
+      window.addEventListener('load', async () => {
+        try {
+          const hadController = !!navigator.serviceWorker.controller;
+          const registration = await navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' });
+          if (registration.waiting && hadController) showUpdate(registration.waiting);
+          registration.addEventListener('updatefound', () => {
+            const newWorker = registration.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) showUpdate(newWorker);
+            });
+          });
+          registration.update().catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') registration.update().catch(() => {});
+          });
+          window.addEventListener('focus', () => registration.update().catch(() => {}));
+        } catch (error) {
+          console.error('No se pudo comprobar actualizaciones de EV Cockpit:', error);
+        }
       });
     }
  </script>

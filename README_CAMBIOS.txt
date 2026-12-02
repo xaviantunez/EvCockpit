@@ -35,3 +35,14 @@ MEJORAS v7 — SEÑALES Y LÍMITE URBANO
 - Límite genérico urbano: si no existe un límite explícito utilizable en OSM, se aplica 30 km/h en vías highway=residential de hasta dos carriles (o sin dato de carriles). En living_street se mantiene 20 km/h. Un límite explícito o condicional tiene prioridad.
 - Esta inferencia de 30 km/h es deliberadamente conservadora: OSM no siempre identifica con precisión el inicio/fin de poblado ni la configuración de carriles. No se asigna automáticamente 30 a cualquier carretera que atraviese una población (por ejemplo, travesías clasificadas como primary/secondary). Si el mapa no describe la vía como residential, puede seguir apareciendo sin límite.
 - Caché del Service Worker actualizada a v7.
+
+
+MEJORA v8 — ACTUALIZACIONES SIN REINSTALAR
+- El Service Worker pasa a v8 y precarga los archivos de la nueva versión evitando la caché HTTP antigua.
+- Las versiones nuevas se detectan al abrir EV Cockpit y al volver a primer plano.
+- Cuando hay una actualización, aparece «Nueva versión disponible» con el botón «Actualizar».
+- Al pulsarlo, la nueva versión se activa, sustituye la caché anterior y la PWA se recarga automáticamente.
+- La primera instalación se activa directamente, sin mostrar un aviso de actualización.
+- No es necesario borrar datos del sitio ni eliminar/reinstalar el icono de la pantalla de inicio.
+- Los datos de viaje y preferencias guardados en almacenamiento local no se borran al cambiar la caché del Service Worker.
+- Si GitHub Pages tarda en publicar, la actualización aparecerá cuando el nuevo sw.js esté disponible y se vuelva a comprobar al abrir o recuperar el primer plano.

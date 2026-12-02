@@ -155,7 +155,7 @@ function bearingTo(lat1, lon1, lat2, lon2) {
 
 async function fetchOsmData(point) {
   if (!point || mapLoading || Date.now() < retryMapAt || navigator.onLine === false ||
-      (mapCenter && haversine(point.lat, point.lon, mapCenter.lat, mapCenter.lon) < 600)) return;
+      (mapCenter && haversine(point.lat, point.lon, mapCenter.lat, mapCenter.lon) < 1000)) return;
   clearTimeout(retryMapTimer);
   mapLoading = true;
   const center = { lat: Number(point.lat.toFixed(3)), lon: Number(point.lon.toFixed(3)) };
@@ -164,7 +164,7 @@ async function fetchOsmData(point) {
     for (const { endpoint, regional } of mapProviders(center)) {
       if (navigator.onLine === false) break;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 11000);
+      const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         const res = await fetch(overpassUrl(center, endpoint), { signal: controller.signal, referrerPolicy: 'origin' });
         if (!res.ok) continue;
@@ -205,7 +205,7 @@ window.addEventListener('offline', () => evaluateRoad(latestFix));
 function evaluateRoad(point) {
   const coverage = point && mapCenter ? haversine(point.lat, point.lon, mapCenter.lat, mapCenter.lon) : Infinity;
   const roadsAvailable = !!roadData?.segments?.length;
-  const match = point && roadsAvailable && coverage <= ROAD_RADIUS - 80
+  const match = point && roadsAvailable && coverage <= ROAD_RADIUS - 120
     ? matchRoad(point, currentHeading, roadData.segments, previousWay, previousDirection) : null;
 
   if (match) {
@@ -216,7 +216,7 @@ function evaluateRoad(point) {
   const tags = match?.segment?.way?.tags;
   let roadName = 'Sin posición fiable';
   if (match) roadName = tags.name || tags.ref || 'Vía sin nombre';
-  else if (coverage <= ROAD_RADIUS - 80) roadName = roadsAvailable ? 'Vía no identificada con fiabilidad' : 'Sin vías en el mapa de esta zona';
+  else if (coverage <= ROAD_RADIUS - 120) roadName = roadsAvailable ? 'Vía no identificada con fiabilidad' : 'Sin vías en el mapa de esta zona';
   else if (point && navigator.onLine === false) roadName = 'Sin conexión para cargar el mapa';
   else if (point && mapLoading && !mapFailures) roadName = 'Cargando datos de vía…';
   else if (point) roadName = 'Mapa no disponible · Reintentando';
@@ -240,7 +240,7 @@ function evaluateRoad(point) {
   // Signs are projected along the connected road in the direction of travel.
   // We do not invent a direction when GPS course is unavailable or a junction is ambiguous.
   const path = match?.direction !== null && match?.direction !== undefined && roadsAvailable &&
-    coverage <= ROAD_RADIUS - RADAR_RANGE
+    coverage <= ROAD_RADIUS - RADAR_RANGE - 80
       ? followRoad(match, roadData.byNode, RADAR_RANGE) : [];
   const events = path.length ? upcomingRoadEvents(path, roadData) : [];
   const radar = events.find(event => event.radar) || null;
@@ -266,14 +266,20 @@ function evaluateRoad(point) {
       const label = (event.label || '').toLowerCase();
       let symbol = '↗';
       let kind = 'info';
-      if (code === 'R-301' || label.includes('límite')) { symbol = String(event.limit || '').trim() || '—'; kind = ''; }
+      if (code === 'R-301' || label.includes('límite')) { symbol = String(event.limit || '').trim() || '—'; kind = 'speed'; }
       else if (code === 'R-2' || label.includes('stop')) { symbol = 'STOP'; kind = 'stop'; }
-      else if (code === 'R-1' || label.includes('ceda')) { symbol = '▽'; kind = 'warning'; }
-      else if (code.startsWith('P-') || label.includes('peatones')) { symbol = '🚶'; kind = 'warning'; }
+      else if (code === 'R-1' || label.includes('ceda')) { symbol = '▼'; kind = 'give-way'; }
+      else if (code === 'R-402' || label.includes('glorieta') || label.includes('giratoria')) { symbol = '⟳'; kind = 'roundabout'; }
+      else if (code === 'P-4') { symbol = '⟳'; kind = 'warning'; }
+      else if (code.startsWith('P-') || label.includes('peatones')) { symbol = code === 'P-20' ? '🚶' : '⚠'; kind = 'warning'; }
       else if (label.includes('semáforo')) { symbol = '🚦'; kind = 'info'; }
-      else if (label.includes('prohib')) { symbol = '⛔'; kind = ''; }
+      else if (label.includes('prohib')) { symbol = '⛔'; kind = 'speed'; }
       graphic.className = `traffic-sign ${kind}`;
-      graphic.textContent = symbol;
+      const glyph = document.createElement('span');
+      glyph.className = 'sign-glyph';
+      glyph.textContent = symbol;
+      graphic.appendChild(glyph);
+      if (kind === 'give-way') graphic.setAttribute('aria-label', 'Ceda el paso');
       graphic.setAttribute('aria-label', event.label);
       const distance = document.createElement('div');
       distance.className = 'sign-distance';
@@ -312,7 +318,7 @@ function clearPosition(status) {
 if ('geolocation' in navigator) {
   navigator.geolocation.watchPosition((pos) => {
     const { latitude, longitude, speed, heading, accuracy } = pos.coords;
-    if (accuracy > 30) {
+    if (accuracy > 45) {
       clearPosition('GPS impreciso');
       return;
     }
