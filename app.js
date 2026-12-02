@@ -225,7 +225,8 @@ function evaluateRoad(point) {
 
   const limit = match ? roadLimit(match) : null;
   const isSpeeding = limit !== null && currentSpeedKmh > limit;
-  if (!isSpeeding || limit !== currentLimit) lastSpeedAlertTime = null;
+  const exceedsAlertThreshold = limit !== null && currentSpeedKmh > limit + 5;
+  if (!exceedsAlertThreshold || limit !== currentLimit) lastSpeedAlertTime = null;
   currentLimit = limit;
   const limitSign = document.getElementById('limitSign');
   limitSign.textContent = limit ?? '—';
@@ -233,7 +234,7 @@ function evaluateRoad(point) {
   document.getElementById('limitCaption').textContent = limit === null ? 'Límite no disponible' : `Límite: ${limit} km/h`;
   document.getElementById('speedNum').classList.toggle('alert', isSpeeding);
   const speedWarning = document.getElementById('speedWarning');
-  const warningText = isSpeeding ? 'Límite superado' : '';
+  const warningText = exceedsAlertThreshold ? `EXCESO: +${currentSpeedKmh - limit} km/h` : '';
   if (speedWarning.textContent !== warningText) speedWarning.textContent = warningText;
 
   // Signs are projected along the connected road in the direction of travel.
@@ -258,30 +259,39 @@ function evaluateRoad(point) {
     upcomingBox.appendChild(empty);
   } else {
     signs.forEach(event => {
-      const item = document.createElement('div');
-      item.className = 'upcoming-item';
-      item.textContent = `${event.label} · ${Math.max(0, Math.round(event.distance))} m`;
-      item.title = event.signCode ? `Señal ${event.signCode} · OpenStreetMap` : 'Elemento cartografiado en OpenStreetMap';
-      upcomingBox.appendChild(item);
+      const card = document.createElement('div');
+      card.className = 'sign-card';
+      const graphic = document.createElement('div');
+      const code = (event.signCode || '').toUpperCase();
+      const label = (event.label || '').toLowerCase();
+      let symbol = '↗';
+      let kind = 'info';
+      if (code === 'R-301' || label.includes('límite')) { symbol = String(event.limit || '').trim() || '—'; kind = ''; }
+      else if (code === 'R-2' || label.includes('stop')) { symbol = 'STOP'; kind = 'stop'; }
+      else if (code === 'R-1' || label.includes('ceda')) { symbol = '▽'; kind = 'warning'; }
+      else if (code.startsWith('P-') || label.includes('peatones')) { symbol = '🚶'; kind = 'warning'; }
+      else if (label.includes('semáforo')) { symbol = '🚦'; kind = 'info'; }
+      else if (label.includes('prohib')) { symbol = '⛔'; kind = ''; }
+      graphic.className = `traffic-sign ${kind}`;
+      graphic.textContent = symbol;
+      graphic.setAttribute('aria-label', event.label);
+      const distance = document.createElement('div');
+      distance.className = 'sign-distance';
+      distance.textContent = `${Math.max(0, Math.round(event.distance))} m`;
+      card.title = event.signCode ? `Señal ${event.signCode} · OpenStreetMap` : `${event.label} · OpenStreetMap`;
+      card.append(graphic, distance);
+      upcomingBox.appendChild(card);
     });
   }
 
   const speech = window.speechSynthesis;
-  const newSpeedAlert = isSpeeding && lastSpeedAlertTime === null;
-  if (!voiceEnabled || !speech || (speech.speaking && !newSpeedAlert)) return;
-  const messages = [];
+  const newSpeedAlert = exceedsAlertThreshold && lastSpeedAlertTime === null;
+  if (!voiceEnabled || !speech || !exceedsAlertThreshold) return;
   const now = Date.now();
-  if (isSpeeding && (newSpeedAlert || now - lastSpeedAlertTime >= 20000)) {
+  if (newSpeedAlert || now - lastSpeedAlertTime >= 20000) {
     lastSpeedAlertTime = now;
-    messages.push(`Límite superado. Máximo ${currentLimit} kilómetros por hora`);
+    speak(`Exceso de velocidad. Límite ${currentLimit} kilómetros por hora`);
   }
-  const next = events.find(event => event.distance <= 220 && !announcedEvents.has(event.id));
-  if (next) {
-    announcedEvents.add(next.id);
-    const limitText = next.radar && next.limit ? `, límite de ${next.limit} kilómetros por hora` : '';
-    messages.push(`${next.label} a ${Math.round(next.distance)} metros${limitText}`);
-  }
-  if (messages.length) speak(messages.join('. '));
 }
 
 function clearPosition(status) {
