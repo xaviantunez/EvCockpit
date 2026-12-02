@@ -1,15 +1,11 @@
-EV COCKPIT - PUBLICACION EN GITHUB PAGES
+EV Cockpit - Publicación en GitHub Pages
 
-1. Copia TODOS los archivos de este ZIP directamente a la raiz del repositorio
-   (index.html, app.js, road-data.js, sw.js, manifest.json e iconos).
-   No subas la carpeta contenedora como un nivel adicional salvo que quieras
-   publicar deliberadamente desde esa subcarpeta.
-2. En GitHub: Settings > Pages > Deploy from a branch; selecciona la rama y
-   la carpeta / (root), o la carpeta donde hayas puesto estos archivos.
-3. Abre la URL HTTPS publicada con Chrome en Android.
-4. Recarga la pagina. Si Chrome ya tenia una version antigua instalada/cacheada,
-   borra los datos del sitio o desregistra el Service Worker y vuelve a cargar.
-5. En Chrome: menu ⋮ > Instalar aplicacion / Añadir a pantalla de inicio.
+Copia TODOS los archivos de este paquete directamente a la carpeta que GitHub Pages publica (normalmente la raíz del repositorio), manteniendo sus nombres y sin crear una carpeta adicional.
 
-Los recursos del manifest y del Service Worker usan rutas relativas para funcionar
-bajo URLs de proyecto de GitHub Pages: https://usuario.github.io/repositorio/.
+En GitHub: Settings > Pages > Deploy from a branch. Selecciona la rama y la carpeta que contiene index.html.
+
+La PWA utiliza rutas relativas y está preparada para publicarse en una URL de proyecto como https://usuario.github.io/EvCockpit/.
+
+Tras publicar, abre la URL HTTPS. En Android usa Chrome > menú > Instalar aplicación/Añadir a pantalla de inicio. En iPhone usa Safari > Compartir > Añadir a pantalla de inicio.
+
+Para forzar la actualización de la versión instalada, cierra la PWA por completo y vuelve a abrirla. Si no se actualiza, borra los datos del sitio xaviantunez.github.io y vuelve a abrir la URL.

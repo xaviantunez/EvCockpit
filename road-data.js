@@ -1,7 +1,7 @@
-const ROAD_RADIUS = 1800;
-const RADAR_RANGE = 900;
-const SIGN_RANGE = 700;
-const DRIVEABLE = '^(motorway|trunk|primary|secondary|tertiary)(_link)?$|^(unclassified|residential|living_street|service|road|track)$';
+const ROAD_RADIUS = 3000;
+const RADAR_RANGE = 1400;
+const SIGN_RANGE = 1100;
+const DRIVEABLE = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|track|busway|bus_guideway)(_link)?$';
 
 function mapProviders({ lat, lon }) {
   const providers = [];
@@ -22,12 +22,13 @@ function overpassUrl({ lat, lon }, endpoint) {
   const west = longitudePadding < 180 ? wrapLongitude(lon - longitudePadding) : -180;
   const east = longitudePadding < 180 ? wrapLongitude(lon + longitudePadding) : 180;
   const bounds = [south, west, north, east].map(value => value.toFixed(6)).join(',');
-  const query = `[out:json][timeout:8][bbox:${bounds}];(
+  const query = `[out:json][timeout:18][bbox:${bounds}];(
     way["highway"~"${DRIVEABLE}"]["area"!="yes"];
     node["highway"~"^(speed_camera|stop|give_way|crossing|traffic_signals)$"];
     node["traffic_sign"];
     node["traffic_sign:forward"];
     node["traffic_sign:backward"];
+    node["traffic_sign:lanes"];
   );out body geom(${bounds}) qt;`;
   return `${endpoint}?data=${encodeURIComponent(query)}`;
 }
@@ -93,7 +94,7 @@ function travelBearing(segment, direction) {
 function matchRoad(point, heading, segments, previousWay, previousDirection) {
   if (!point || !Array.isArray(segments) || !segments.length) return null;
   const accuracy = Number.isFinite(point.accuracy) ? point.accuracy : 25;
-  const maxDistance = Math.max(10, Math.min(24, accuracy * 0.72));
+  const maxDistance = Math.max(12, Math.min(35, accuracy * 0.82));
   const candidates = [];
   for (const segment of segments) {
     const projection = projectOnSegment(point, segment);
@@ -149,7 +150,23 @@ function roadLimit({ segment, direction }) {
   const numericZone = zone?.match(/^([A-Z]{2})(?:-[A-Z0-9]+)?:(\d+)(_mph)?$/);
   const zoneLimit = numericZone && (numericZone[3] || !['GB', 'US'].includes(numericZone[1]))
     ? `${numericZone[2]}${numericZone[3] ? ' mph' : ''}` : zone;
-  const baseLimit = tags.maxspeed ?? zoneLimit ?? tags['maxspeed:type'];
+  let baseLimit = tags.maxspeed ?? zoneLimit ?? tags['maxspeed:type'] ?? tags['source:maxspeed'];
+  if (!baseLimit) {
+    const signText = String(tags['traffic_sign:forward'] || tags['traffic_sign:backward'] || tags.traffic_sign || '');
+    const signLimit = signText.match(/(?:^|[;,])\s*(?:ES:)?R-?301\[(\d+)\](?=$|[;,])/i);
+    if (signLimit) baseLimit = signLimit[1];
+  }
+  // Spain: 30 km/h is the generic urban limit on roads with one lane per direction.
+  // Use it only on clearly residential urban street classes when OSM has no explicit limit.
+  if (!baseLimit || !parseLimit(baseLimit)) {
+    const lanes = Number.parseInt(tags.lanes, 10);
+    const forwardLanes = Number.parseInt(tags['lanes:forward'], 10);
+    const backwardLanes = Number.parseInt(tags['lanes:backward'], 10);
+    const oneLaneEachWay = Number.isFinite(lanes) ? lanes <= 2 :
+      ((!Number.isFinite(forwardLanes) || forwardLanes <= 1) && (!Number.isFinite(backwardLanes) || backwardLanes <= 1));
+    if (tags.highway === 'residential' && oneLaneEachWay) baseLimit = '30';
+    else if (tags.highway === 'living_street') baseLimit = '20';
+  }
   if (actualDirection === null) {
     if (tags['maxspeed:forward:conditional'] || tags['maxspeed:backward:conditional']) return null;
     const forward = parseLimit(tags['maxspeed:forward'] ?? baseLimit);
@@ -225,6 +242,7 @@ const SPANISH_SIGN_NAMES = {
   'R-305': 'Adelantamiento prohibido', 'R-306': 'Adelantamiento prohibido a camiones',
   'R-400': 'Dirección obligatoria', 'R-500': 'Fin de prohibiciones', 'R-501': 'Fin de limitación de velocidad',
   'P-1': 'Intersección con prioridad', 'P-2': 'Prioridad a la derecha',
+  'P-4': 'Intersección con circulación giratoria', 'R-402': 'Sentido obligatorio giratorio',
   'P-20': 'Paso de peatones', 'P-21': 'Zona escolar', 'P-22': 'Paso de ciclistas',
   'P-24': 'Paso de animales', 'P-25': 'Circulación en ambos sentidos'
 };
@@ -244,6 +262,7 @@ function describeSign(tags, direction) {
   if (tags.highway === 'give_way' || /(?:^|[;,])(?:ES:)?R-?1(?:$|[;,])/i.test(sign)) return { label: 'Ceda el paso', signCode: 'R-1' };
   if (tags.highway === 'crossing' && tags.crossing !== 'no') return { label: 'Paso de peatones', signCode: 'P-20' };
   if (tags.highway === 'traffic_signals') return { label: 'Semáforo' };
+  if (tags.highway === 'mini_roundabout') return { label: 'Mini glorieta', signCode: 'R-402' };
   const codes = sign.split(/[;,]/).map(value => value.trim().replace(/^ES:/i, '').toUpperCase());
   for (const code of codes) {
     const normalized = code.replace(/\[.*\]$/, '').replace(/^R(?=\d)/, 'R-').replace(/^P(?=\d)/, 'P-');
@@ -283,6 +302,12 @@ function upcomingRoadEvents(path, { segments, byNode, nodes }) {
     }
   }
   path.forEach((entry, index) => {
+    if (index && entry.segment.way.tags?.junction === 'roundabout' &&
+        path[index - 1].segment.way.id !== entry.segment.way.id && entry.startDistance >= 5 && entry.startDistance <= SIGN_RANGE) {
+      const id = `roundabout:${entry.segment.way.id}:${entry.direction}`;
+      if (!seen.has(id)) events.push({ id, label: 'Glorieta próxima', signCode: 'R-402', distance: entry.startDistance });
+      seen.add(id);
+    }
     if (!index || entry.startDistance < 5 || entry.startDistance > SIGN_RANGE) return;
     const limit = roadLimit(entry);
     const previousLimit = roadLimit(path[index - 1]);

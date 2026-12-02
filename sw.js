@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ev-cockpit-pwa-v5';
+const CACHE_NAME = 'ev-cockpit-pwa-v7';
 const APP_ROOT = new URL('./', self.registration.scope);
 const INDEX_URL = new URL('index.html', APP_ROOT).href;
 const ASSETS = [
