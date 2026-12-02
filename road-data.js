@@ -94,17 +94,18 @@ function travelBearing(segment, direction) {
 function matchRoad(point, heading, segments, previousWay, previousDirection) {
   if (!point || !Array.isArray(segments) || !segments.length) return null;
   const accuracy = Number.isFinite(point.accuracy) ? point.accuracy : 25;
-  const maxDistance = Math.max(12, Math.min(35, accuracy * 0.82));
+  const maxDistance = Math.max(10, Math.min(25, accuracy * 0.65));
   const candidates = [];
   for (const segment of segments) {
     const projection = projectOnSegment(point, segment);
     if (projection.distance > maxDistance || projection.along < -0.18 || projection.along > 1.18) continue;
     const directions = heading === null || !Number.isFinite(heading)
-      ? (segment.directions.length === 1 ? segment.directions : [null])
+      ? (segment.directions.length === 1 ? segment.directions :
+        (segment.way.id === previousWay && segment.directions.includes(previousDirection) ? [previousDirection] : [null]))
       : segment.directions;
     for (const direction of directions) {
       const angle = direction === null ? 0 : angleDifference(heading, travelBearing(segment, direction));
-      if (direction !== null && angle > 48) continue;
+      if (direction !== null && angle > 42) continue;
       const sameWay = segment.way.id === previousWay;
       const sameDirection = direction !== null && direction === previousDirection;
       const score = projection.distance * 1.35 + (direction === null ? 7 : angle * 0.34)
@@ -127,11 +128,10 @@ function matchRoad(point, heading, segments, previousWay, previousDirection) {
 }
 
 function parseLimit(value) {
-  if (!value) return null;
+  if (value === null || value === undefined) return null;
   const text = String(value).trim();
+  if (!text) return null;
   if (text === 'ES:zone30') return 30;
-  // Spanish national default limits that are unambiguous in OSM; urban defaults are
-  // intentionally not guessed because they depend on lane configuration.
   if (text === 'ES:rural') return 90;
   if (text === 'ES:motorway') return 120;
   if (text === 'ES:living_street') return 20;
@@ -141,41 +141,75 @@ function parseLimit(value) {
   return limit > 0 && limit <= 200 ? limit : null;
 }
 
+function parseUniformLimit(value) {
+  if (value === null || value === undefined) return null;
+  const values = String(value).split('|').map(item => parseLimit(item.trim()));
+  if (!values.length || values.some(value => value === null)) return null;
+  return values.every(value => value === values[0]) ? values[0] : null;
+}
+
 function roadLimit({ segment, direction }) {
   if (!segment?.way?.tags) return null;
   const { tags } = segment.way;
   const actualDirection = direction ?? (segment.directions.length === 1 ? segment.directions[0] : null);
   if (tags['maxspeed:conditional'] || tags['maxspeed:variable'] === 'yes') return null;
+
+  const suffix = actualDirection === 1 ? ':forward' : actualDirection === -1 ? ':backward' : null;
+  if (suffix && tags[`maxspeed${suffix}:conditional`]) return null;
+  if (!suffix && (tags['maxspeed:forward:conditional'] || tags['maxspeed:backward:conditional'])) return null;
+
+  // Direction-specific limits always take precedence over a general maxspeed.
+  let directional = suffix ? tags[`maxspeed${suffix}`] : null;
+  if (!suffix && tags['maxspeed:forward'] && tags['maxspeed:backward']) {
+    const f = parseLimit(tags['maxspeed:forward']);
+    const b = parseLimit(tags['maxspeed:backward']);
+    if (f !== null && f === b) directional = tags['maxspeed:forward'];
+    else if (f !== b) return null;
+  }
+  if (directional) return parseLimit(directional);
+
+  // Lane-specific tags are only useful when every lane in the active direction
+  // carries the same numeric limit. Mixed lane limits are deliberately unknown.
+  const laneKey = suffix ? `maxspeed:lanes${suffix}` : 'maxspeed:lanes';
+  const laneLimit = parseUniformLimit(tags[laneKey]);
+  if (laneLimit !== null) return laneLimit;
+
+  let baseLimit = parseLimit(tags.maxspeed);
+  if (baseLimit !== null) return baseLimit;
+
   const zone = tags['zone:maxspeed'];
-  const numericZone = zone?.match(/^([A-Z]{2})(?:-[A-Z0-9]+)?:(\d+)(_mph)?$/);
-  const zoneLimit = numericZone && (numericZone[3] || !['GB', 'US'].includes(numericZone[1]))
-    ? `${numericZone[2]}${numericZone[3] ? ' mph' : ''}` : zone;
-  let baseLimit = tags.maxspeed ?? zoneLimit ?? tags['maxspeed:type'] ?? tags['source:maxspeed'];
-  if (!baseLimit) {
-    const signText = String(tags['traffic_sign:forward'] || tags['traffic_sign:backward'] || tags.traffic_sign || '');
-    const signLimit = signText.match(/(?:^|[;,])\s*(?:ES:)?R-?301\[(\d+)\](?=$|[;,])/i);
-    if (signLimit) baseLimit = signLimit[1];
+  if (zone) {
+    const numericZone = zone.match(/^([A-Z]{2})(?:-[A-Z0-9]+)?:(\d+)(_mph)?$/);
+    const zoneValue = numericZone && (numericZone[3] || !['GB', 'US'].includes(numericZone[1]))
+      ? `${numericZone[2]}${numericZone[3] ? ' mph' : ''}` : zone;
+    const parsedZone = parseLimit(zoneValue);
+    if (parsedZone !== null) return parsedZone;
   }
-  // Spain: 30 km/h is the generic urban limit on roads with one lane per direction.
-  // Use it only on clearly residential urban street classes when OSM has no explicit limit.
-  if (!baseLimit || !parseLimit(baseLimit)) {
-    const lanes = Number.parseInt(tags.lanes, 10);
-    const forwardLanes = Number.parseInt(tags['lanes:forward'], 10);
-    const backwardLanes = Number.parseInt(tags['lanes:backward'], 10);
-    const oneLaneEachWay = Number.isFinite(lanes) ? lanes <= 2 :
-      ((!Number.isFinite(forwardLanes) || forwardLanes <= 1) && (!Number.isFinite(backwardLanes) || backwardLanes <= 1));
-    if (tags.highway === 'residential' && oneLaneEachWay) baseLimit = '30';
-    else if (tags.highway === 'living_street') baseLimit = '20';
+
+  // maxspeed:type/source:maxspeed are classification metadata, not necessarily
+  // a numeric limit. Only accept values that parse as an unambiguous Spanish code.
+  const typed = parseLimit(tags['maxspeed:type']) ?? parseLimit(tags['source:maxspeed']);
+  if (typed !== null) return typed;
+
+  // A way-level R-301 is accepted only when its direction is explicit or the
+  // tag is generic. Never borrow the opposite carriageway's sign.
+  const signKey = suffix ? `traffic_sign${suffix}` : null;
+  const signText = String((signKey && tags[signKey]) || (!suffix ? tags.traffic_sign : '') || '').trim();
+  const signLimit = signText.match(/(?:^|[;,])\s*(?:ES:)?R-?301\[(\d+)\](?=$|[;,])/i);
+  if (signLimit) return parseLimit(signLimit[1]);
+
+  // Spanish urban defaults: infer 30 only when OSM explicitly records the
+  // lane count (at most one lane per direction). Missing lane data is unknown.
+  if (tags.highway === 'living_street') return 20;
+  if (tags.highway === 'residential') {
+    const total = Number.parseInt(tags.lanes, 10);
+    const fwd = Number.parseInt(tags['lanes:forward'], 10);
+    const back = Number.parseInt(tags['lanes:backward'], 10);
+    const knownOneLaneEachWay = Number.isFinite(total) ? total <= 2 && total > 0 :
+      Number.isFinite(fwd) && fwd <= 1 && fwd > 0 && Number.isFinite(back) && back <= 1 && back > 0;
+    if (knownOneLaneEachWay) return 30;
   }
-  if (actualDirection === null) {
-    if (tags['maxspeed:forward:conditional'] || tags['maxspeed:backward:conditional']) return null;
-    const forward = parseLimit(tags['maxspeed:forward'] ?? baseLimit);
-    const backward = parseLimit(tags['maxspeed:backward'] ?? baseLimit);
-    return forward === backward ? forward : null;
-  }
-  const suffix = actualDirection === 1 ? ':forward' : ':backward';
-  if (tags[`maxspeed${suffix}:conditional`]) return null;
-  return parseLimit(tags[`maxspeed${suffix}`] ?? baseLimit);
+  return null;
 }
 
 function followRoad(match, byNode, maxDistance = RADAR_RANGE) {
@@ -212,27 +246,34 @@ function followRoad(match, byNode, maxDistance = RADAR_RANGE) {
 
 const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
-function signApplies(tags, entry, attached, label) {
+function signApplies(tags, entry, attached, label, connected = []) {
   const { segment, direction } = entry;
-  if (!direction) return false;
+  if (!direction || !attached) return false;
   const suffix = direction === 1 ? 'forward' : 'backward';
+  const opposite = direction === 1 ? 'backward' : 'forward';
+
+  if (tags[`traffic_sign:${suffix}`]) return true;
+  if (tags[`traffic_sign:${opposite}`] && !tags.traffic_sign) return false;
+
   const tagged = tags['traffic_sign:direction'] || tags.direction;
-  if (tagged === 'forward' || tagged === 'backward') return attached && tagged === suffix;
+  if (tagged === 'forward' || tagged === 'backward') return tagged === suffix;
   if (tagged === 'both') return true;
-  if (!tagged) {
-    const directionalTag = tags[`traffic_sign:${suffix}`];
-    const oppositeTag = tags[`traffic_sign:${suffix === 'forward' ? 'backward' : 'forward'}`];
-    if (directionalTag) return true;
-    if (oppositeTag && !tags.traffic_sign) return false;
-    const needsDirection = ['Radar', 'STOP', 'Ceda el paso'].includes(label) || label.startsWith('Límite');
-    return attached && (!needsDirection || segment.directions.length === 1 || tags.stop === 'all' || !!tags.traffic_sign);
+  if (tagged) {
+    const facings = String(tagged).toUpperCase().split(';').map(value => value.trim()).map(value => {
+      const index = compass.indexOf(value);
+      return index >= 0 ? index * 45 : /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : NaN;
+    });
+    return facings.some(facing => facing >= 0 && facing <= 360 &&
+      angleDifference((facing + 180) % 360, travelBearing(segment, direction)) <= 35);
   }
-  const facings = tagged.toUpperCase().split(';').map(value => value.trim()).map(value => {
-    const index = compass.indexOf(value);
-    return index >= 0 ? index * 45 : /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : NaN;
-  });
-  return facings.some(facing => facing >= 0 && facing <= 360 &&
-    angleDifference((facing + 180) % 360, travelBearing(segment, direction)) <= 40);
+
+  // At a multi-road junction, a generic STOP/yield/speed sign may belong to
+  // the intersecting approach. Hide it unless OSM explicitly assigns a facing.
+  const ambiguousApproach = connected.some(other => other.way.id !== segment.way.id);
+  if (ambiguousApproach) return false;
+
+  const needsDirection = ['Radar', 'STOP', 'Ceda el paso'].includes(label) || label.startsWith('Límite');
+  return !needsDirection || segment.directions.length === 1 || tags.stop === 'all' || !!tags.traffic_sign;
 }
 
 const SPANISH_SIGN_NAMES = {
@@ -271,51 +312,31 @@ function describeSign(tags, direction) {
   return null;
 }
 
-function upcomingRoadEvents(path, { segments, byNode, nodes }) {
+function upcomingRoadEvents(path, { byNode, nodes }) {
   const events = [];
   const seen = new Set();
   for (const node of nodes) {
     const connected = byNode.get(node.id) || [];
+    if (!connected.length) continue;
     for (const entry of path) {
       const { segment, direction, startDistance } = entry;
       const attached = segment.from === node.id || segment.to === node.id;
-      if (connected.length && !attached) continue;
-      if (attached && node.id !== (direction === 1 ? segment.to : segment.from)) continue;
-      const projection = attached
-        ? { fraction: segment.from === node.id ? 0 : 1, distance: 0, along: segment.from === node.id ? 0 : 1 }
-        : projectOnSegment(node, segment);
-      if (!attached && (projection.distance > 10 || projection.along < 0 || projection.along > 1)) continue;
-      const distance = startDistance + (direction === 1 ? projection.fraction : 1 - projection.fraction) * segment.length;
-      if (distance < 5 || distance > RADAR_RANGE) continue;
+      if (!attached) continue;
+      // A sign is upcoming only at the downstream end of this exact route segment.
+      const downstreamNode = direction === 1 ? segment.to : segment.from;
+      if (node.id !== downstreamNode) continue;
+      const fraction = segment.from === node.id ? 0 : 1;
+      const distance = startDistance + (direction === 1 ? fraction : 1 - fraction) * segment.length;
+      if (distance < 8 || distance > SIGN_RANGE) continue;
+
       const event = describeSign(node.tags, direction);
-      if (!event || (!event.radar && distance > SIGN_RANGE) || !signApplies(node.tags, entry, attached, event.label)) continue;
-      if (attached && ['STOP', 'Ceda el paso'].includes(event.label) && node.tags.stop !== 'all' &&
-          connected.some(other => other.way.id !== segment.way.id &&
-            angleDifference(segment.bearing, other.bearing) % 180 > 35 &&
-            angleDifference(segment.bearing, other.bearing) % 180 < 145)) continue;
-      if (!attached && segments.some(other => other.way.id !== segment.way.id &&
-          projectOnSegment(node, other).distance <= projection.distance + 4)) continue;
+      if (!event || !signApplies(node.tags, entry, true, event.label, connected)) continue;
       const id = `node:${node.id}`;
       if (!seen.has(id)) events.push({ ...event, id, distance });
       seen.add(id);
       break;
     }
   }
-  path.forEach((entry, index) => {
-    if (index && entry.segment.way.tags?.junction === 'roundabout' &&
-        path[index - 1].segment.way.id !== entry.segment.way.id && entry.startDistance >= 5 && entry.startDistance <= SIGN_RANGE) {
-      const id = `roundabout:${entry.segment.way.id}:${entry.direction}`;
-      if (!seen.has(id)) events.push({ id, label: 'Glorieta próxima', signCode: 'R-402', distance: entry.startDistance });
-      seen.add(id);
-    }
-    if (!index || entry.startDistance < 5 || entry.startDistance > SIGN_RANGE) return;
-    const limit = roadLimit(entry);
-    const previousLimit = roadLimit(path[index - 1]);
-    if (limit && previousLimit && limit !== previousLimit && !events.some(event =>
-      !event.radar && event.limit === limit && Math.abs(event.distance - entry.startDistance) < 40)) {
-      events.push({ id: `limit:${entry.segment.way.id}:${entry.direction}:${Math.round(entry.startDistance)}`,
-        label: `Límite ${limit}`, limit, signCode: 'R-301', distance: entry.startDistance });
-    }
-  });
   return events.sort((first, second) => first.distance - second.distance);
 }
+

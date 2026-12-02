@@ -248,7 +248,7 @@ function evaluateRoad(point) {
   radarBox.style.display = radar ? 'block' : 'none';
   if (radar) radarBox.textContent = `📷 RADAR · ${Math.round(radar.distance)} m`;
 
-  const signs = events.filter(event => !event.radar).slice(0, 5);
+  const signs = events.filter(event => !event.radar).slice(0, 3);
   const upcomingBox = document.getElementById('upcomingBox');
   upcomingBox.replaceChildren();
   if (!signs.length) {
