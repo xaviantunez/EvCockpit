@@ -19,6 +19,16 @@ let previousDirection = null;
 let gpsExpiry = null;
 let mapRequestPoint = null;
 
+// Geocodificación inversa: identifica el nombre de la calle incluso estando parado.
+// Es independiente del matching OSM, que sigue siendo la única fuente para límites y señales.
+let reverseGeocodeName = null;
+let reverseGeocodeAddress = null;
+let reverseGeocodePoint = null;
+let reverseGeocodeLastRequestAt = 0;
+let reverseGeocodePending = false;
+let reverseGeocodeController = null;
+let reverseGeocodeRetryTimer = null;
+
 // Control anti-repetición de voz
 let lastSpeedAlertTime = null;
 const announcedEvents = new Set();
@@ -202,6 +212,83 @@ window.addEventListener('online', () => {
 });
 window.addEventListener('offline', () => evaluateRoad(latestFix));
 
+function getStreetNameFromAddress(address) {
+  if (!address || typeof address !== 'object') return null;
+  const keys = ['road', 'pedestrian', 'residential', 'living_street', 'service', 'footway', 'cycleway', 'path', 'track', 'highway'];
+  for (const key of keys) {
+    const value = address[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+function renderRoadName(match = null) {
+  const el = document.getElementById('roadName');
+  if (!el) return;
+  const osmName = match?.segment?.way?.tags?.name || match?.segment?.way?.tags?.ref;
+  const name = osmName || reverseGeocodeName;
+  let label = name || 'Buscando nombre de vía…';
+  if (!name && !latestFix) label = 'Sin posición fiable';
+  el.textContent = label;
+  const source = osmName ? 'Nombre de vía del segmento OSM asociado' :
+    reverseGeocodeName ? 'Nombre obtenido por geocodificación inversa de OpenStreetMap; segmento/sentido no necesariamente confirmados' :
+    'Esperando resultado de geocodificación inversa';
+  el.title = `${source}${reverseGeocodeAddress ? ` · ${reverseGeocodeAddress}` : ''}`;
+}
+
+async function resolveStreetName(point) {
+  if (!point || navigator.onLine === false) return;
+  if (reverseGeocodePending) return;
+  if (reverseGeocodePoint && haversine(point.lat, point.lon, reverseGeocodePoint.lat, reverseGeocodePoint.lon) < 35) return;
+  if (reverseGeocodePoint && reverseGeocodeName) {
+    reverseGeocodeName = null;
+    reverseGeocodeAddress = null;
+    renderRoadName();
+  }
+  // Nominatim solicita un uso moderado (máximo aproximado de 1 petición/segundo).
+  // La PWA limita mucho más la frecuencia para evitar consultas innecesarias.
+  const wait = Math.max(0, 15000 - (Date.now() - reverseGeocodeLastRequestAt));
+  if (wait > 0) {
+    if (!reverseGeocodeRetryTimer) {
+      reverseGeocodeRetryTimer = setTimeout(() => {
+        reverseGeocodeRetryTimer = null;
+        resolveStreetName(latestFix);
+      }, wait);
+    }
+    return;
+  }
+
+  reverseGeocodePending = true;
+  reverseGeocodeLastRequestAt = Date.now();
+  const requestedPoint = { lat: point.lat, lon: point.lon };
+  reverseGeocodeController?.abort();
+  reverseGeocodeController = new AbortController();
+  try {
+    const params = new URLSearchParams({
+      format: 'jsonv2', lat: String(point.lat), lon: String(point.lon),
+      zoom: '18', addressdetails: '1', 'accept-language': 'es'
+    });
+    const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`, {
+      signal: reverseGeocodeController.signal,
+      headers: { 'Accept': 'application/json' },
+      referrerPolicy: 'strict-origin-when-cross-origin'
+    });
+    if (!response.ok) throw new Error(`Geocoder HTTP ${response.status}`);
+    const data = await response.json();
+    // Descarta respuestas tardías si el vehículo ya se ha desplazado a otra calle.
+    if (!latestFix || haversine(latestFix.lat, latestFix.lon, requestedPoint.lat, requestedPoint.lon) > 80) return;
+    const street = getStreetNameFromAddress(data.address);
+    reverseGeocodeName = street || null;
+    reverseGeocodeAddress = data.display_name || null;
+    reverseGeocodePoint = requestedPoint;
+    evaluateRoad(latestFix);
+  } catch (error) {
+    if (error?.name !== 'AbortError') console.warn('Geocodificación inversa no disponible:', error);
+  } finally {
+    reverseGeocodePending = false;
+  }
+}
+
 function evaluateRoad(point) {
   const coverage = point && mapCenter ? haversine(point.lat, point.lon, mapCenter.lat, mapCenter.lon) : Infinity;
   const roadsAvailable = !!roadData?.segments?.length;
@@ -214,14 +301,9 @@ function evaluateRoad(point) {
   }
 
   const tags = match?.segment?.way?.tags;
-  let roadName = 'Sin posición fiable';
-  if (match) roadName = tags.name || tags.ref || 'Vía sin nombre';
-  else if (coverage <= ROAD_RADIUS - 120) roadName = roadsAvailable ? 'Vía no identificada con fiabilidad' : 'Sin vías en el mapa de esta zona';
-  else if (point && navigator.onLine === false) roadName = 'Sin conexión para cargar el mapa';
-  else if (point && mapLoading && !mapFailures) roadName = 'Cargando datos de vía…';
-  else if (point) roadName = 'Mapa no disponible · Reintentando';
-  document.getElementById('roadName').textContent = roadName;
-  document.getElementById('roadName').title = roadName;
+  // El nombre de calle se puede resolver por geocoder aunque no haya match OSM.
+  // Los límites y señales de abajo siguen dependiendo exclusivamente de `match`.
+  renderRoadName(match);
 
   const limit = match ? roadLimit(match) : null;
   const estimatedLimit = !!(match && limit !== null && !hasMappedSpeedLimit(match));
@@ -317,6 +399,12 @@ function clearPosition(status) {
   document.getElementById('speedNum').textContent = '—';
   const obdGpsSpeed = document.getElementById('obdGpsSpeed');
   if (obdGpsSpeed) obdGpsSpeed.textContent = '—';
+  reverseGeocodeController?.abort();
+  clearTimeout(reverseGeocodeRetryTimer);
+  reverseGeocodeRetryTimer = null;
+  reverseGeocodeName = null;
+  reverseGeocodeAddress = null;
+  reverseGeocodePoint = null;
   evaluateRoad(null);
 }
 
@@ -374,6 +462,7 @@ if ('geolocation' in navigator) {
     gpsExpiry = setTimeout(() => clearPosition('Sin señal GPS'), 12000);
 
     fetchOsmData(point);
+    resolveStreetName(point);
     evaluateRoad(point);
   }, error => {
     clearPosition(error.code === 1 ? 'Permite la ubicación' : 'Sin señal GPS');

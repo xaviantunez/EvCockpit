@@ -1,42 +1,38 @@
-EV COCKPIT — V13 · LÍMITES DE RESPALDO Y AMPLIACIÓN DE SEÑALES
+EV COCKPIT — V14 · GEOCODIFICACIÓN INVERSA DE CALLES
 
-CAMBIOS PRINCIPALES
+CAMBIO PRINCIPAL
 
-1) LÍMITES DE VELOCIDAD
-- Se mantiene la prioridad de los límites explícitos y válidos de OSM: maxspeed, maxspeed:forward/backward, límites uniformes por carril, zone:maxspeed y códigos R-301 inequívocos.
-- Cuando OSM no proporciona un límite numérico utilizable, se aplica el respaldo solicitado por tipo de vía:
-  motorway = 120 km/h
-  trunk = 100 km/h
-  primary = 90 km/h
-  secondary = 90 km/h
-  residential = 30 km/h
-  living_street = 20 km/h
-  cualquier otro tipo (else) = 50 km/h
-- También se aplican los valores base a variantes *_link (por ejemplo motorway_link -> motorway).
-- La interfaz diferencia el dato cartografiado (texto verde: “OSM confirmado”) del respaldo genérico (texto naranja: “Estimado”). El valor estimado no se presenta como una señal real.
-- Los avisos de exceso siguen activándose cuando la velocidad supera en más de 5 km/h el límite mostrado. Los límites genéricos deben entenderse como orientación, no como sustituto de la señalización física.
+- Se añade geocodificación inversa con Nominatim/OpenStreetMap para obtener el nombre de la calle a partir de las coordenadas GPS, también cuando el vehículo está detenido.
+- La consulta está limitada a una petición como máximo cada 15 segundos y solo se repite cuando la posición cambia al menos 35 metros.
+- Se descartan respuestas tardías si la posición GPS ya se ha desplazado más de 80 metros.
+- El nombre del segmento OSM asociado tiene prioridad cuando el matching es fiable. Si no existe un segmento asociado, se muestra el nombre obtenido por geocodificación inversa.
+- El origen del nombre se puede consultar manteniendo/pulsando sobre el nombre de la vía (texto informativo del elemento).
 
-2) SEÑALES Y ADVERTENCIAS
-- Se amplía la consulta Overpass para recoger nodos con hazard, railway=level_crossing y crossing, además de los nodos de señalización ya consultados.
-- Se amplía el reconocimiento de señales reglamentarias, incluidas R-305 (prohibido adelantar), R-306 (prohibido adelantar a camiones), R-307 (prohibido parar), R-308 (prohibido estacionar), y otras señales R de prohibición/dirección.
-- Se amplía el catálogo de señales de peligro P (obras, curvas, estrechamientos, pavimento deslizante, hielo/nieve, desprendimientos, viento transversal, visibilidad reducida, paso a nivel, peatones, ciclistas, animales, etc.).
-- Se incorporan avisos OSM etiquetados como peligro y pasos a nivel cuando están asociados a la vía seguida.
-- La lista muestra exclusivamente las DOS próximas señales no radar, siguiendo la vía conectada y el sentido de circulación. Se mantiene la separación del radar.
-- Se conservan los filtros para evitar señales de calles laterales, ramales y sentido contrario cuando OSM no permite asignar con fiabilidad la dirección.
+SEGURIDAD DE LOS DATOS DE CIRCULACIÓN
 
-3) CONSERVACIÓN DEL PROYECTO
-- Se conserva el panel OBD BLE del Vgate iCar Pro 2S, incluidos controles de conexión/desconexión y panel de diagnóstico oculto.
-- Se conservan GPS, nombre de vía, distancia/tiempo/media, avisos acústicos, pantalla activa y actualización automática de la PWA.
-- Footer actualizado a V13 y caché del Service Worker a ev-cockpit-pwa-v13.
+- La geocodificación inversa solo aporta el nombre de la calle y una dirección descriptiva.
+- NO confirma qué segmento se está siguiendo ni el sentido de circulación.
+- Los límites de velocidad, señales próximas, radares y alertas continúan dependiendo del matching y seguimiento OSM existentes. No se generan límites ni señales a partir del nombre devuelto por el geocoder.
+- No se ha añadido navegación por destinos ni lectura de rutas programadas.
+
+PRIVACIDAD Y CONECTIVIDAD
+
+- Para resolver el nombre de la calle se envían las coordenadas GPS al servicio público Nominatim de OpenStreetMap.
+- La función requiere conexión a Internet. Si el servicio no responde, se conserva el último nombre válido hasta que se obtenga uno nuevo; no afecta al GPS, OBD, límites ni señales.
+- Se usa el servicio público de Nominatim con consultas espaciadas. Para despliegues de gran volumen o uso intensivo se debe contratar/instalar un servicio de geocodificación propio.
+
+CONSERVACIÓN
+
+- Se conserva el panel OBD BLE, el seguimiento OSM, las señales, límites, avisos acústicos, pantalla activa y actualización automática.
+- Footer actualizado a V14. Caché del Service Worker: ev-cockpit-pwa-v14.
 
 PUBLICACIÓN
-1. Descarga y descomprime el ZIP.
-2. Sube TODOS los archivos incluidos a la raíz del repositorio GitHub Pages, sustituyendo los anteriores.
-3. Confirma el commit y espera a que GitHub Pages complete el despliegue.
-4. Abre EV Cockpit. Si aparece “Nueva versión disponible”, pulsa “Actualizar”.
-5. Comprueba que el footer indica V13.
 
-IMPORTANTE
-- La cobertura de señales depende de que estén correctamente registradas en OpenStreetMap. No todas las señales físicas están cartografiadas.
-- Los valores genéricos son estimaciones de respaldo y pueden no coincidir con la limitación legal concreta de un tramo. Obedece siempre la señalización física y la normativa vigente.
-- No se ha realizado una prueba física en el vehículo ni una validación de cobertura real en carretera.
+1. Descomprime el ZIP y sube todos los archivos a la raíz del repositorio GitHub Pages, sustituyendo los anteriores.
+2. Haz commit y espera a que GitHub Pages complete el despliegue.
+3. Abre EV Cockpit y pulsa “Actualizar” si aparece el aviso de nueva versión.
+4. Comprueba que el footer muestra V14.
+
+NOTA
+
+No se ha realizado una prueba física en el vehículo ni se puede garantizar la cobertura exacta del geocoder en todas las ubicaciones. El nombre devuelto puede ser el de una vía cercana si el punto GPS cae en un aparcamiento, recinto privado o zona sin numeración/calle cartografiada.
