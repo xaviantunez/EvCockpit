@@ -29,6 +29,9 @@ function overpassUrl({ lat, lon }, endpoint) {
     node["traffic_sign:forward"];
     node["traffic_sign:backward"];
     node["traffic_sign:lanes"];
+    node["hazard"];
+    node["railway"="level_crossing"];
+    node["crossing"];
   );out body geom(${bounds}) qt;`;
   return `${endpoint}?data=${encodeURIComponent(query)}`;
 }
@@ -166,7 +169,10 @@ function roadLimit({ segment, direction }) {
     if (f !== null && f === b) directional = tags['maxspeed:forward'];
     else if (f !== b) return null;
   }
-  if (directional) return parseLimit(directional);
+  if (directional) {
+    const parsedDirectional = parseLimit(directional);
+    if (parsedDirectional !== null) return parsedDirectional;
+  }
 
   // Lane-specific tags are only useful when every lane in the active direction
   // carries the same numeric limit. Mixed lane limits are deliberately unknown.
@@ -198,18 +204,43 @@ function roadLimit({ segment, direction }) {
   const signLimit = signText.match(/(?:^|[;,])\s*(?:ES:)?R-?301\[(\d+)\](?=$|[;,])/i);
   if (signLimit) return parseLimit(signLimit[1]);
 
-  // Spanish urban defaults: infer 30 only when OSM explicitly records the
-  // lane count (at most one lane per direction). Missing lane data is unknown.
-  if (tags.highway === 'living_street') return 20;
-  if (tags.highway === 'residential') {
-    const total = Number.parseInt(tags.lanes, 10);
-    const fwd = Number.parseInt(tags['lanes:forward'], 10);
-    const back = Number.parseInt(tags['lanes:backward'], 10);
-    const knownOneLaneEachWay = Number.isFinite(total) ? total <= 2 && total > 0 :
-      Number.isFinite(fwd) && fwd <= 1 && fwd > 0 && Number.isFinite(back) && back <= 1 && back > 0;
-    if (knownOneLaneEachWay) return 30;
+  // Fallback orientativo solicitado: solo se usa cuando no hay un límite
+  // explícito/numérico utilizable en OSM. No representa una señal confirmada.
+  const roadType = String(tags.highway || '').replace(/_link$/, '');
+  const genericLimits = {
+    motorway: 120,
+    trunk: 100,
+    primary: 90,
+    secondary: 90,
+    residential: 30,
+    living_street: 20
+  };
+  return Object.prototype.hasOwnProperty.call(genericLimits, roadType)
+    ? genericLimits[roadType] : 50;
+}
+
+function hasMappedSpeedLimit({ segment, direction }) {
+  const tags = segment?.way?.tags;
+  if (!tags || tags['maxspeed:conditional'] || tags['maxspeed:variable'] === 'yes') return false;
+  const suffix = direction === 1 ? ':forward' : direction === -1 ? ':backward' : null;
+  if (suffix && tags[`maxspeed${suffix}:conditional`]) return false;
+  if (!suffix && (tags['maxspeed:forward:conditional'] || tags['maxspeed:backward:conditional'])) return false;
+  if (suffix && parseLimit(tags[`maxspeed${suffix}`]) !== null) return true;
+  if (!suffix && tags['maxspeed:forward'] && tags['maxspeed:backward']) {
+    const f = parseLimit(tags['maxspeed:forward']), b = parseLimit(tags['maxspeed:backward']);
+    if (f !== null && f === b) return true;
   }
-  return null;
+  const laneKey = suffix ? `maxspeed:lanes${suffix}` : 'maxspeed:lanes';
+  if (parseUniformLimit(tags[laneKey]) !== null || parseLimit(tags.maxspeed) !== null) return true;
+  if (tags['zone:maxspeed']) {
+    const zone = tags['zone:maxspeed'].match(/^([A-Z]{2})(?:-[A-Z0-9]+)?:(\d+)(_mph)?$/);
+    const zoneValue = zone && (zone[3] || !['GB', 'US'].includes(zone[1])) ? `${zone[2]}${zone[3] ? ' mph' : ''}` : tags['zone:maxspeed'];
+    if (parseLimit(zoneValue) !== null) return true;
+  }
+  if (parseLimit(tags['maxspeed:type']) !== null || parseLimit(tags['source:maxspeed']) !== null) return true;
+  const signKey = suffix ? `traffic_sign${suffix}` : null;
+  const signText = String((signKey && tags[signKey]) || (!suffix ? tags.traffic_sign : '') || '').trim();
+  return /(?:^|[;,])\s*(?:ES:)?R-?301\[(\d+)\](?=$|[;,])/i.test(signText);
 }
 
 function followRoad(match, byNode, maxDistance = RADAR_RANGE) {
@@ -272,7 +303,7 @@ function signApplies(tags, entry, attached, label, connected = []) {
   const ambiguousApproach = connected.some(other => other.way.id !== segment.way.id);
   if (ambiguousApproach) return false;
 
-  const needsDirection = ['Radar', 'STOP', 'Ceda el paso'].includes(label) || label.startsWith('Límite');
+  const needsDirection = ['Radar', 'STOP', 'Ceda el paso'].includes(label) || label.startsWith('Límite') || label.toLowerCase().includes('adelantar') || label.toLowerCase().includes('prohibido');
   return !needsDirection || segment.directions.length === 1 || tags.stop === 'all' || !!tags.traffic_sign;
 }
 
@@ -280,12 +311,33 @@ const SPANISH_SIGN_NAMES = {
   'R-1': 'Ceda el paso', 'R-2': 'STOP', 'R-101': 'Prohibido el paso',
   'R-301': 'Límite de velocidad', 'R-302': 'Prohibido girar a la derecha',
   'R-303': 'Prohibido girar a la izquierda', 'R-304': 'Cambio de sentido prohibido',
-  'R-305': 'Adelantamiento prohibido', 'R-306': 'Adelantamiento prohibido a camiones',
-  'R-400': 'Dirección obligatoria', 'R-500': 'Fin de prohibiciones', 'R-501': 'Fin de limitación de velocidad',
-  'P-1': 'Intersección con prioridad', 'P-2': 'Prioridad a la derecha',
-  'P-4': 'Intersección con circulación giratoria', 'R-402': 'Sentido obligatorio giratorio',
-  'P-20': 'Paso de peatones', 'P-21': 'Zona escolar', 'P-22': 'Paso de ciclistas',
-  'P-24': 'Paso de animales', 'P-25': 'Circulación en ambos sentidos'
+  'R-305': 'Prohibido adelantar', 'R-306': 'Prohibido adelantar a camiones',
+  'R-307': 'Prohibido parar', 'R-308': 'Prohibido estacionar',
+  'R-308A': 'Estacionamiento prohibido', 'R-308B': 'Estacionamiento prohibido',
+  'R-308C': 'Estacionamiento prohibido', 'R-308D': 'Estacionamiento prohibido',
+  'R-308E': 'Estacionamiento prohibido', 'R-309': 'Zona de estacionamiento limitado',
+  'R-400': 'Dirección obligatoria', 'R-401': 'Sentido obligatorio',
+  'R-402': 'Sentido obligatorio giratorio', 'R-403': 'Dirección obligatoria',
+  'R-500': 'Fin de prohibiciones', 'R-501': 'Fin de limitación de velocidad',
+  'P-1': 'Intersección con prioridad', 'P-1A': 'Intersección con prioridad',
+  'P-1B': 'Intersección con prioridad', 'P-1C': 'Intersección con prioridad',
+  'P-1D': 'Intersección con prioridad', 'P-2': 'Prioridad a la derecha',
+  'P-3': 'Semáforos', 'P-4': 'Intersección con circulación giratoria',
+  'P-5': 'Puente móvil', 'P-6': 'Cruce de tranvía', 'P-7': 'Paso a nivel con barreras',
+  'P-8': 'Paso a nivel sin barreras', 'P-9': 'Proximidad de paso a nivel',
+  'P-10': 'Proximidad de paso a nivel', 'P-11': 'Situación de paso a nivel',
+  'P-12': 'Aeropuerto', 'P-13': 'Curvas peligrosas', 'P-14': 'Curvas peligrosas',
+  'P-15': 'Calzada irregular', 'P-15A': 'Resalto', 'P-15B': 'Badén',
+  'P-16': 'Bajada peligrosa', 'P-17': 'Estrechamiento de calzada',
+  'P-18': 'Obras', 'P-19': 'Pavimento deslizante', 'P-20': 'Paso de peatones',
+  'P-21': 'Zona escolar', 'P-22': 'Paso de ciclistas', 'P-23': 'Paso de animales domésticos',
+  'P-24': 'Paso de animales en libertad', 'P-25': 'Circulación en ambos sentidos',
+  'P-26': 'Desprendimientos', 'P-27': 'Muelle', 'P-28': 'Proyección de gravilla',
+  'P-29': 'Viento transversal', 'P-30': 'Escalón lateral', 'P-31': 'Congestión',
+  'P-32': 'Obstrucción de la calzada', 'P-33': 'Visibilidad reducida',
+  'P-34': 'Pavimento deslizante por hielo o nieve', 'P-35': 'Trenzado',
+  'P-36': 'Túnel', 'P-37': 'Obstrucción en la calzada', 'P-38': 'Niebla',
+  'P-39': 'Riesgo de accidente', 'P-40': 'Vía para vehículos agrícolas', 'P-50': 'Otros peligros'
 };
 
 function describeSign(tags, direction) {
@@ -306,8 +358,19 @@ function describeSign(tags, direction) {
   if (tags.highway === 'mini_roundabout') return { label: 'Mini glorieta', signCode: 'R-402' };
   const codes = sign.split(/[;,]/).map(value => value.trim().replace(/^ES:/i, '').toUpperCase());
   for (const code of codes) {
-    const normalized = code.replace(/\[.*\]$/, '').replace(/^R(?=\d)/, 'R-').replace(/^P(?=\d)/, 'P-');
+    const normalized = code.replace(/\[.*\]$/, '').replace(/^([RP])(?=\d)/, '$1-');
     if (SPANISH_SIGN_NAMES[normalized]) return { label: SPANISH_SIGN_NAMES[normalized], signCode: normalized };
+  }
+  if (tags.railway === 'level_crossing') return { label: 'Paso a nivel', signCode: 'P-7', hazard: true };
+  if (tags.hazard) {
+    const hazardLabels = {
+      'slippery_road': 'Pavimento deslizante', 'falling_rocks': 'Desprendimientos',
+      'crosswind': 'Viento transversal', 'flooding': 'Riesgo de inundación',
+      'wild_animals': 'Paso de animales', 'ice': 'Hielo en la calzada',
+      'potholes': 'Calzada irregular'
+    };
+    const hazard = String(tags.hazard).toLowerCase();
+    return { label: hazardLabels[hazard] || 'Peligro en la vía', signCode: 'P-50', hazard: true };
   }
   return null;
 }

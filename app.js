@@ -224,6 +224,7 @@ function evaluateRoad(point) {
   document.getElementById('roadName').title = roadName;
 
   const limit = match ? roadLimit(match) : null;
+  const estimatedLimit = !!(match && limit !== null && !hasMappedSpeedLimit(match));
   const isSpeeding = limit !== null && currentSpeedKmh > limit;
   const exceedsAlertThreshold = limit !== null && currentSpeedKmh > limit + 5;
   if (!exceedsAlertThreshold || limit !== currentLimit) lastSpeedAlertTime = null;
@@ -231,7 +232,8 @@ function evaluateRoad(point) {
   const limitSign = document.getElementById('limitSign');
   limitSign.textContent = limit ?? '—';
   limitSign.classList.toggle('unavailable', limit === null);
-  document.getElementById('limitCaption').textContent = limit === null ? 'Límite no disponible' : `Límite: ${limit} km/h`;
+  document.getElementById('limitCaption').textContent = limit === null ? 'Límite no disponible' : `${estimatedLimit ? 'Estimado' : 'OSM confirmado'}: ${limit} km/h`;
+  document.getElementById('limitCaption').classList.toggle('estimated', estimatedLimit);
   document.getElementById('speedNum').classList.toggle('alert', isSpeeding);
   const speedWarning = document.getElementById('speedWarning');
   const warningText = exceedsAlertThreshold ? `EXCESO: +${currentSpeedKmh - limit} km/h` : '';
@@ -248,7 +250,7 @@ function evaluateRoad(point) {
   radarBox.style.display = radar ? 'block' : 'none';
   if (radar) radarBox.textContent = `📷 RADAR · ${Math.round(radar.distance)} m`;
 
-  const signs = events.filter(event => !event.radar).slice(0, 3);
+  const signs = events.filter(event => !event.radar).slice(0, 2);
   const upcomingBox = document.getElementById('upcomingBox');
   upcomingBox.replaceChildren();
   if (!signs.length) {
@@ -273,7 +275,8 @@ function evaluateRoad(point) {
       else if (code === 'P-4') { symbol = '⟳'; kind = 'warning'; }
       else if (code.startsWith('P-') || label.includes('peatones')) { symbol = code === 'P-20' ? '🚶' : '⚠'; kind = 'warning'; }
       else if (label.includes('semáforo')) { symbol = '🚦'; kind = 'info'; }
-      else if (label.includes('prohib')) { symbol = '⛔'; kind = 'speed'; }
+      else if (label.includes('prohib')) { symbol = code === 'R-305' || code === 'R-306' ? '🚫' : '⛔'; kind = 'speed'; }
+      else if (code.startsWith('P-') || event.hazard || label.includes('peligro') || label.includes('deslizante') || label.includes('obras') || label.includes('viento')) { symbol = '⚠'; kind = 'warning'; }
       graphic.className = `traffic-sign ${kind}`;
       const glyph = document.createElement('span');
       glyph.className = 'sign-glyph';

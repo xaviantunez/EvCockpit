@@ -1,15 +1,11 @@
-EV COCKPIT V11 — PUBLICACIÓN EN GITHUB PAGES
+EV COCKPIT V13 — DESPLIEGUE EN GITHUB PAGES
 
-Extrae todos los archivos de este ZIP y copia su contenido en la carpeta que publica GitHub Pages (normalmente la raíz del repositorio). Acepta sustituir los archivos existentes. Mantén juntos index.html, app.js, road-data.js, obd.js, sw.js, manifest.json e iconos.
+1. Descomprime este ZIP.
+2. Copia TODOS los archivos incluidos a la carpeta raíz que publica GitHub Pages, sustituyendo los existentes. No subas solo index.html: deben mantenerse juntos app.js, road-data.js, obd.js, sw.js, manifest.json e iconos.
+3. Haz Commit changes y espera a que el despliegue de Pages termine en GitHub Actions.
+4. Abre la PWA. Si aparece el aviso “Nueva versión disponible”, pulsa “Actualizar”.
+5. Verifica que el footer muestra V13.
 
-Tras el commit, espera a que el despliegue de Pages termine. Abre la PWA y utiliza el aviso “Nueva versión disponible” → “Actualizar”. La versión V11 aparecerá en el footer.
+La versión conserva la conexión BLE manual al Vgate iCar Pro 2S y amplía la cartografía OSM de límites y señales.
 
-Si el despliegue no finaliza, no repitas la subida completa: comprueba primero Actions y el estado del commit.
-
-
-EV COCKPIT V12 - AJUSTE DEL PANEL OBD
-- Panel OBD reducido: elimina las líneas RAW de la vista normal y compacta los cuatro indicadores y el control BLE.
-- Panel de test oculto: cinco pulsaciones sobre el número de versión del pie de página lo muestran/ocultan.
-- El panel de test presenta dispositivo, estado BLE, UUID de servicio y canales RX/TX, bytes RAW de F22F/F228/F229, registro y consulta manual de PIDs.
-- El panel de test no se abre automáticamente y no altera el funcionamiento del GPS, mapas, señales ni alertas.
-- Versión V12; caché del Service Worker actualizada a ev-cockpit-pwa-v12.
+Si GitHub no termina la subida, revisa el estado del commit y Actions antes de repetir la operación.
