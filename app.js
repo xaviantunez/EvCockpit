@@ -23,6 +23,7 @@ let mapRequestPoint = null;
 // Es independiente del matching OSM, que sigue siendo la única fuente para límites y señales.
 let reverseGeocodeName = null;
 let reverseGeocodeAddress = null;
+let reverseGeocodeAddressParts = null;
 let reverseGeocodePoint = null;
 let reverseGeocodeLastRequestAt = 0;
 let reverseGeocodePending = false;
@@ -222,6 +223,7 @@ function getStreetNameFromAddress(address) {
   return null;
 }
 
+
 function renderRoadName(match = null) {
   const el = document.getElementById('roadName');
   if (!el) return;
@@ -240,10 +242,12 @@ async function resolveStreetName(point) {
   if (!point || navigator.onLine === false) return;
   if (reverseGeocodePending) return;
   if (reverseGeocodePoint && haversine(point.lat, point.lon, reverseGeocodePoint.lat, reverseGeocodePoint.lon) < 35) return;
-  if (reverseGeocodePoint && reverseGeocodeName) {
+  if (reverseGeocodePoint) {
+    // No reutilizar la clasificación urbana de una ubicación anterior.
     reverseGeocodeName = null;
     reverseGeocodeAddress = null;
-    renderRoadName();
+    reverseGeocodeAddressParts = null;
+    evaluateRoad(latestFix);
   }
   // Nominatim solicita un uso moderado (máximo aproximado de 1 petición/segundo).
   // La PWA limita mucho más la frecuencia para evitar consultas innecesarias.
@@ -280,6 +284,7 @@ async function resolveStreetName(point) {
     const street = getStreetNameFromAddress(data.address);
     reverseGeocodeName = street || null;
     reverseGeocodeAddress = data.display_name || null;
+    reverseGeocodeAddressParts = data.address || null;
     reverseGeocodePoint = requestedPoint;
     evaluateRoad(latestFix);
   } catch (error) {
@@ -305,16 +310,23 @@ function evaluateRoad(point) {
   // Los límites y señales de abajo siguen dependiendo exclusivamente de `match`.
   renderRoadName(match);
 
-  const limit = match ? roadLimit(match) : null;
-  const estimatedLimit = !!(match && limit !== null && !hasMappedSpeedLimit(match));
-  const isSpeeding = limit !== null && currentSpeedKmh > limit;
-  const exceedsAlertThreshold = limit !== null && currentSpeedKmh > limit + 5;
-  if (!exceedsAlertThreshold || limit !== currentLimit) lastSpeedAlertTime = null;
+  // Si no se puede asociar con fiabilidad ningún segmento, mostrar 30 km/h
+  // como referencia de respaldo. No se afirma que sea el límite legal real.
+  // Los límites genéricos por tipo de vía también son estimaciones.
+  const unknownRoadFallback = point && !match ? 30 : null;
+  const limit = match ? roadLimit(match) : unknownRoadFallback;
+  const limitConfirmed = !!match && hasMappedSpeedLimit(match);
+  const estimatedLimit = limit !== null && !limitConfirmed;
+  // Solo un límite numérico explícito y aplicable en OSM puede activar avisos.
+  // Nunca alertar usando 30/50/90/100/120 genéricos ni el respaldo por vía desconocida.
+  const isSpeeding = limitConfirmed && currentSpeedKmh > limit;
+  const exceedsAlertThreshold = limitConfirmed && currentSpeedKmh > limit + 5;
+  if (!exceedsAlertThreshold || limit !== currentLimit || !limitConfirmed) lastSpeedAlertTime = null;
   currentLimit = limit;
   const limitSign = document.getElementById('limitSign');
   limitSign.textContent = limit ?? '—';
   limitSign.classList.toggle('unavailable', limit === null);
-  document.getElementById('limitCaption').textContent = limit === null ? 'Límite no disponible' : `${estimatedLimit ? 'Estimado' : 'OSM confirmado'}: ${limit} km/h`;
+  document.getElementById('limitCaption').textContent = limit === null ? 'Límite no disponible' : `${limitConfirmed ? 'OSM confirmado' : (!match ? 'Respaldo · vía no identificada' : 'Estimado · tipo de vía')}: ${limit} km/h`;
   document.getElementById('limitCaption').classList.toggle('estimated', estimatedLimit);
   document.getElementById('speedNum').classList.toggle('alert', isSpeeding);
   const speedWarning = document.getElementById('speedWarning');
@@ -397,8 +409,6 @@ function clearPosition(status) {
   gpsStatus.textContent = status;
   gpsStatus.style.color = '#FFAB40';
   document.getElementById('speedNum').textContent = '—';
-  const obdGpsSpeed = document.getElementById('obdGpsSpeed');
-  if (obdGpsSpeed) obdGpsSpeed.textContent = '—';
   reverseGeocodeController?.abort();
   clearTimeout(reverseGeocodeRetryTimer);
   reverseGeocodeRetryTimer = null;
@@ -446,8 +456,6 @@ if ('geolocation' in navigator) {
 
     currentSpeedKmh = measuredSpeed > 0.6 ? Math.round(measuredSpeed * 3.6) : 0;
     document.getElementById('speedNum').textContent = Number.isFinite(measuredSpeed) ? currentSpeedKmh : '—';
-    const obdGpsSpeed = document.getElementById('obdGpsSpeed');
-    if (obdGpsSpeed) obdGpsSpeed.textContent = Number.isFinite(measuredSpeed) ? `${currentSpeedKmh}` : '—';
 
     if (lastPos && currentSpeedKmh >= 3) {
       const distance = haversine(lastPos.lat, lastPos.lon, latitude, longitude);

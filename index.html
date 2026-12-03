@@ -3,12 +3,13 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+ <meta name="theme-color" content="#0B0F14" />
  <link rel="manifest" href="./manifest.json" />
  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="EV Cockpit" />
- <title>EV Cockpit iOS</title>
+ <title>EV Cockpit</title>
  <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
     body { background: #0B0F14; color: #fff; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); overflow: hidden; }
@@ -51,7 +52,7 @@
     .btn-group { display: flex; gap: 6px; }
     .map-credit { color: #8FA3BF; font-size: 10px; text-align: center; padding-bottom: 4px; }
     .map-credit a { color: inherit; }
-    .obd-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:5px 7px; margin:0 0 5px; }
+    .obd-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:5px 7px; margin:0 0 5px; }
     .obd-cell { min-width:0; text-align:center; }
     .obd-label { color:#8FA3BF; font-size:8px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
     .obd-value { color:#EAF3FF; font-size:13px; font-weight:900; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -128,7 +129,6 @@
    <div class="obd-cell"><div class="obd-label">BATERÍA · SOC</div><div id="obdSoc" class="obd-value">—</div></div>
    <div class="obd-cell"><div class="obd-label">CONSUMO INST.</div><div id="obdInstant" class="obd-value">—</div></div>
    <div class="obd-cell"><div class="obd-label">CONSUMO MEDIO</div><div id="obdAverage" class="obd-value">—</div></div>
-   <div class="obd-cell"><div class="obd-label">VEL. GPS</div><div id="obdGpsSpeed" class="obd-value">—</div></div>
    <div class="obd-control">
      <div class="obd-status"><span id="obdDot" class="obd-dot"></span><span id="obdStatus">OBD sin conectar</span></div>
      <div class="obd-tools"><button id="obdConnectBtn" type="button">Conectar OBD</button></div>
@@ -145,7 +145,7 @@
      <pre id="obdLog" class="obd-log">Esperando conexión…</pre>
    </div>
  </section>
- <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V14</span></footer>
+ <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V16</span></footer>
  <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
    <div class="update-banner-text"><strong>Nueva versión disponible</strong><br>Actualiza EV Cockpit sin reinstalar.</div>
    <button id="updateNowBtn" type="button">Actualizar</button>
@@ -154,6 +154,21 @@
  <script src="app.js"></script>
  <script src="obd.js"></script>
  <script>
+    // Android: solicitar modo inmersivo en la primera interacción del usuario.
+    // El navegador/SO decide si puede ocultar también la barra de navegación.
+    (function enableAndroidImmersiveMode() {
+      if (!/Android/i.test(navigator.userAgent) || !document.documentElement.requestFullscreen) return;
+      let requested = false;
+      const requestImmersive = async () => {
+        if (requested || document.fullscreenElement) return;
+        requested = true;
+        try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); }
+        catch (_) { /* Algunos modos PWA/navegadores no permiten fullscreen desde la página. */ }
+      };
+      document.addEventListener('pointerup', requestImmersive, { once: true });
+      document.addEventListener('click', requestImmersive, { once: true });
+    })();
+
     if ('serviceWorker' in navigator) {
       let waitingWorker = null;
       let refreshing = false;

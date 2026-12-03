@@ -1,4 +1,4 @@
-EV COCKPIT — V14 · GEOCODIFICACIÓN INVERSA DE CALLES
+EV COCKPIT — V16 · LÍMITE SEGURO, OBD COMPACTO Y PANTALLA INMERSIVA
 
 CAMBIO PRINCIPAL
 
@@ -12,7 +12,7 @@ SEGURIDAD DE LOS DATOS DE CIRCULACIÓN
 
 - La geocodificación inversa solo aporta el nombre de la calle y una dirección descriptiva.
 - NO confirma qué segmento se está siguiendo ni el sentido de circulación.
-- Los límites de velocidad, señales próximas, radares y alertas continúan dependiendo del matching y seguimiento OSM existentes. No se generan límites ni señales a partir del nombre devuelto por el geocoder.
+- Los límites de velocidad, señales próximas y radares continúan dependiendo del matching y seguimiento OSM existentes. No se generan límites ni señales a partir del nombre devuelto por el geocoder. Las alertas de exceso solo se activan con límites explícitos confirmados por OSM.
 - No se ha añadido navegación por destinos ni lectura de rutas programadas.
 
 PRIVACIDAD Y CONECTIVIDAD
@@ -23,15 +23,19 @@ PRIVACIDAD Y CONECTIVIDAD
 
 CONSERVACIÓN
 
-- Se conserva el panel OBD BLE, el seguimiento OSM, las señales, límites, avisos acústicos, pantalla activa y actualización automática.
-- Footer actualizado a V14. Caché del Service Worker: ev-cockpit-pwa-v14.
+- Se conserva el panel OBD BLE, el seguimiento OSM, las señales, límites, avisos de radar, pantalla activa y actualización automática.
+- Si no se consigue asociar con fiabilidad un segmento OSM, se muestra 30 km/h como referencia de respaldo, aunque el geocoder no confirme que el punto esté dentro de una población. Se etiqueta claramente como “Respaldo · vía no identificada”.
+- Los límites genéricos derivados del tipo de vía y el respaldo de 30 km/h son estimaciones: NO generan alertas visuales ni sonoras de exceso de velocidad. Las alertas de exceso solo funcionan con un límite numérico explícito de OSM aplicable al sentido asociado.
+- Los datos principales de batería OBD (SOC, consumo instantáneo y consumo medio) aparecen en una sola fila de tres columnas. Se elimina la celda de velocidad GPS de esa banda para dejar únicamente los datos de batería.
+- Se solicita modo de pantalla completa/inmersiva en Android y el manifiesto declara display fullscreen. El sistema Android puede seguir mostrando la barra de navegación según versión, fabricante y tipo de navegación; una PWA no tiene permiso garantizado para forzar el modo inmersivo permanente.
+- Footer actualizado a V16. Caché del Service Worker: ev-cockpit-pwa-v16.
 
 PUBLICACIÓN
 
 1. Descomprime el ZIP y sube todos los archivos a la raíz del repositorio GitHub Pages, sustituyendo los anteriores.
 2. Haz commit y espera a que GitHub Pages complete el despliegue.
 3. Abre EV Cockpit y pulsa “Actualizar” si aparece el aviso de nueva versión.
-4. Comprueba que el footer muestra V14.
+4. Comprueba que el footer muestra V16.
 
 NOTA
 
