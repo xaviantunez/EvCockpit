@@ -71,6 +71,30 @@
     .obd-log { max-height:115px; overflow:auto; white-space:pre-wrap; font:9px/1.35 ui-monospace,monospace; color:#B8C7D9; background:#05090e; padding:6px; border-radius:6px; margin-top:6px; }
     .obd-test-actions { display:flex; gap:6px; flex-wrap:wrap; }
     .obd-test-actions button { padding:5px 8px; font-size:9px; }
+    /* En apaisado, telemetría y conexión OBD comparten una única banda. */
+    @media (orientation: landscape) and (min-width: 600px) {
+      .obd-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(112px, 0.9fr);
+        gap: 8px;
+        padding: 5px 9px;
+      }
+      .obd-control {
+        grid-column: auto;
+        border-top: 0;
+        border-left: 1px solid #263648;
+        margin: 0;
+        padding: 0 0 0 8px;
+        flex-direction: column;
+        justify-content: center;
+        align-items: stretch;
+        gap: 3px;
+        min-width: 0;
+      }
+      .obd-status { justify-content: center; font-size: 8px; }
+      .obd-tools { justify-content: stretch; }
+      .obd-tools button { width: 100%; white-space: nowrap; padding: 6px 5px; font-size: 10px; }
+      .obd-test-panel { grid-column: 1 / -1; }
+    }
     @media (max-width:520px) { .obd-strip { margin-bottom:5px; } .obd-value { font-size:12px; } .obd-label { font-size:7px; } }
 
     .update-banner { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 9999; display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #172536; border: 1px solid #20D9FF; border-radius: 14px; box-shadow: 0 6px 24px #0009; color: #fff; font-size: 13px; }
@@ -145,7 +169,7 @@
      <pre id="obdLog" class="obd-log">Esperando conexión…</pre>
    </div>
  </section>
- <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V16</span></footer>
+ <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V17</span></footer>
  <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
    <div class="update-banner-text"><strong>Nueva versión disponible</strong><br>Actualiza EV Cockpit sin reinstalar.</div>
    <button id="updateNowBtn" type="button">Actualizar</button>

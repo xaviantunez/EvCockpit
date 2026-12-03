@@ -1,4 +1,4 @@
-EV COCKPIT — V16 · LÍMITE SEGURO, OBD COMPACTO Y PANTALLA INMERSIVA
+EV COCKPIT — V17 · LÍMITE SEGURO, OBD COMPACTO Y PANTALLA INMERSIVA
 
 CAMBIO PRINCIPAL
 
@@ -28,15 +28,21 @@ CONSERVACIÓN
 - Los límites genéricos derivados del tipo de vía y el respaldo de 30 km/h son estimaciones: NO generan alertas visuales ni sonoras de exceso de velocidad. Las alertas de exceso solo funcionan con un límite numérico explícito de OSM aplicable al sentido asociado.
 - Los datos principales de batería OBD (SOC, consumo instantáneo y consumo medio) aparecen en una sola fila de tres columnas. Se elimina la celda de velocidad GPS de esa banda para dejar únicamente los datos de batería.
 - Se solicita modo de pantalla completa/inmersiva en Android y el manifiesto declara display fullscreen. El sistema Android puede seguir mostrando la barra de navegación según versión, fabricante y tipo de navegación; una PWA no tiene permiso garantizado para forzar el modo inmersivo permanente.
-- Footer actualizado a V16. Caché del Service Worker: ev-cockpit-pwa-v16.
+- Footer actualizado a V17. Caché del Service Worker: ev-cockpit-pwa-v17.
 
 PUBLICACIÓN
 
 1. Descomprime el ZIP y sube todos los archivos a la raíz del repositorio GitHub Pages, sustituyendo los anteriores.
 2. Haz commit y espera a que GitHub Pages complete el despliegue.
 3. Abre EV Cockpit y pulsa “Actualizar” si aparece el aviso de nueva versión.
-4. Comprueba que el footer muestra V16.
+4. Comprueba que el footer muestra V17.
 
 NOTA
 
 No se ha realizado una prueba física en el vehículo ni se puede garantizar la cobertura exacta del geocoder en todas las ubicaciones. El nombre devuelto puede ser el de una vía cercana si el punto GPS cae en un aparcamiento, recinto privado o zona sin numeración/calle cartografiada.
+
+
+CAMBIO V17:
+- En orientación apaisada, los tres indicadores OBD y el control de conexión/desconexión aparecen en una sola banda horizontal.
+- El estado de conexión queda debajo del botón dentro de su columna.
+- En orientación vertical se conserva la distribución anterior para mantener legibilidad.
