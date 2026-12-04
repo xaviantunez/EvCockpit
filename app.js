@@ -472,6 +472,9 @@ if ('geolocation' in navigator) {
     fetchOsmData(point);
     resolveStreetName(point);
     evaluateRoad(point);
+    if (window.EVCharger && typeof window.EVCharger.updatePosition === 'function') {
+      window.EVCharger.updatePosition(point, currentHeading, currentSpeedKmh);
+    }
   }, error => {
     clearPosition(error.code === 1 ? 'Permite la ubicación' : 'Sin señal GPS');
   }, { enableHighAccuracy: true, maximumAge: 500, timeout: 10000 });
