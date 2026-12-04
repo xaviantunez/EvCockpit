@@ -103,6 +103,7 @@
     .charger-main { min-width:0; flex:1; }
     .charger-title { font-weight:900; color:#53e6a1; letter-spacing:.03em; }
     .charger-detail { color:#c2d5ce; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .charger-source { margin-top:2px; color:#8ca99d; font-size:8px; line-height:1.2; }
     .charger-open { flex:0 0 auto; padding:6px 8px; font-size:9px; background:#087f55; }
     .settings-overlay { position:fixed; inset:0; z-index:10000; display:none; align-items:center; justify-content:center; padding:18px; background:#000b; }
     .settings-overlay.visible { display:flex; }
@@ -168,9 +169,9 @@
  </div>
  </div>
 
- <section id="chargerStrip" class="charger-strip" aria-live="polite" aria-label="Cargador disponible en dirección de marcha">
-   <div class="charger-main"><div class="charger-title" id="chargerTitle">⚡ CARGADOR LIBRE POR DELANTE</div><div class="charger-detail" id="chargerDetail">Buscando disponibilidad…</div></div>
-   <button id="chargerOpen" class="charger-open" type="button" hidden>Ver</button>
+ <section id="chargerStrip" class="charger-strip" aria-live="polite" aria-label="Punto de recarga en dirección de marcha">
+   <div class="charger-main"><div class="charger-title" id="chargerTitle">⚡ PUNTO DE RECARGA POR DELANTE</div><div class="charger-detail" id="chargerDetail">Buscando puntos de recarga…</div><div class="charger-source">Datos © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · ODbL · Overpass API</div></div>
+   <button id="chargerOpen" class="charger-open" type="button" hidden>Mapa</button>
  </section>
  <section class="obd-strip" aria-label="Telemetría OBD del vehículo">
    <div class="obd-cell"><div class="obd-label">BATERÍA · SOC</div><div id="obdSoc" class="obd-value">—</div></div>
@@ -204,24 +205,22 @@
    </div>
  </section>
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
- <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V21">V21</span>
+ <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V22">V22</span>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
      <div class="settings-head"><h2 id="settingsTitle">Configuración del cockpit</h2><button id="settingsClose" class="muted" type="button">Cerrar</button></div>
      <div class="settings-group">
        <h3>BUSCADOR DE CARGADORES</h3>
-       <label class="settings-option"><input type="radio" name="chargerMode" value="always"><span><b>Buscar siempre</b><br>Localiza cargadores libres por delante mientras circulas.</span></label>
+       <label class="settings-option"><input type="radio" name="chargerMode" value="always"><span><b>Buscar siempre</b><br>Localiza puntos de recarga por delante mientras circulas.</span></label>
        <label class="settings-option"><input type="radio" name="chargerMode" value="low"><span><b>Buscar cuando la batería sea inferior a un porcentaje</b><br>La búsqueda se activa al disponer de un SOC válido.</span></label>
        <label class="settings-option"><input type="radio" name="chargerMode" value="off"><span><b>No mostrar</b><br>Desactiva el buscador y oculta el indicador.</span></label>
        <div class="settings-threshold"><label for="chargerThreshold">Umbral de batería</label><input id="chargerThreshold" type="range" min="10" max="60" step="5" value="20"><b id="chargerThresholdValue">20%</b></div>
-       <p class="settings-help">La búsqueda direccional necesita GPS y un sentido de marcha fiable. Solo se seleccionarán puntos con disponibilidad actual confirmada como libre; los estados desconocidos no se presentarán como disponibles.</p>
+       <p class="settings-help">La búsqueda utiliza OpenStreetMap y servidores públicos de Overpass, sin clave API ni suscripción. Necesita GPS y un sentido de marcha fiable. Muestra ubicación, conectores y potencia cuando están registrados. Las consultas se espacian para respetar los recursos compartidos.</p>
      </div>
      <div class="settings-group">
-       <h3>DISPONIBILIDAD EN TIEMPO REAL</h3>
-       <label for="tomtomApiKey" class="settings-option">Clave API de TomTom</label>
-       <input id="tomtomApiKey" class="settings-input" type="password" autocomplete="off" placeholder="Introduce tu API key de TomTom">
-       <p class="settings-help">Se utiliza la búsqueda de puntos de recarga y su servicio de disponibilidad dinámica. Necesitas una clave con acceso a estos servicios. En GitHub Pages la clave queda en el navegador; restríngela al dominio de tu web desde TomTom.</p>
-       <p class="settings-help settings-warning">Sin una clave válida no se puede confirmar si un cargador está libre en ese momento.</p>
+       <h3>FUENTE Y DISPONIBILIDAD</h3>
+       <p class="settings-help">Los datos proceden de OpenStreetMap (ODbL), consultados mediante Overpass. Es una base de datos colaborativa de ubicaciones; no proporciona ocupación en tiempo real. Por tanto, el cockpit no puede garantizar que el cargador esté libre ni que funcione al llegar.</p>
+       <p class="settings-help">La distancia mostrada es en línea recta, no la distancia por carretera. Comprueba el estado con el operador antes de desviarte.</p>
      </div>
      <div class="settings-actions"><button id="settingsSave" type="button">Guardar</button></div>
    </div>

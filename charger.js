@@ -1,16 +1,19 @@
-/* EV Cockpit V21 · búsqueda direccional de cargadores con disponibilidad dinámica TomTom.
- * Solo muestra una estación como libre cuando el servicio de disponibilidad devuelve
- * al menos un punto disponible. Estados desconocidos/fuera de servicio no se anuncian.
+/* EV Cockpit V22 · buscador direccional gratuito con OpenStreetMap + Overpass.
+ * OSM aporta ubicaciones y características, NO ocupación en tiempo real.
+ * Nunca anuncia una estación como libre si la fuente no publica ese dato.
  */
 (() => {
   'use strict';
 
-  const STORE = {
-    mode: 'ev_charger_mode',
-    threshold: 'ev_charger_threshold',
-    apiKey: 'ev_charger_tomtom_key'
-  };
-  const DEFAULTS = { mode: 'off', threshold: 20, apiKey: '' };
+  const STORE = { mode: 'ev_charger_mode', threshold: 'ev_charger_threshold' };
+  const DEFAULTS = { mode: 'off', threshold: 20 };
+  const OVERPASS_ENDPOINTS = [
+    'https://overpass.private.coffee/api/interpreter',
+    'https://overpass-api.de/api/interpreter'
+  ];
+  const SEARCH_RADIUS_METERS = 20000;
+  const MIN_SEARCH_INTERVAL_MS = 90000;
+  const MIN_MOVEMENT_METERS = 750;
   const state = {
     ...DEFAULTS,
     point: null,
@@ -26,11 +29,11 @@
 
   const el = id => document.getElementById(id);
   const loadSettings = () => {
-    state.mode = ['always', 'low', 'off'].includes(localStorage.getItem(STORE.mode))
-      ? localStorage.getItem(STORE.mode) : DEFAULTS.mode;
+    const mode = localStorage.getItem(STORE.mode);
+    state.mode = ['always', 'low', 'off'].includes(mode) ? mode : DEFAULTS.mode;
     const threshold = Number(localStorage.getItem(STORE.threshold));
-    state.threshold = Number.isFinite(threshold) && threshold >= 10 && threshold <= 60 ? threshold : DEFAULTS.threshold;
-    state.apiKey = localStorage.getItem(STORE.apiKey) || '';
+    state.threshold = Number.isFinite(threshold) && threshold >= 10 && threshold <= 60
+      ? threshold : DEFAULTS.threshold;
   };
 
   function distanceMeters(a, b) {
@@ -49,9 +52,7 @@
     return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
 
-  function angleDifference(a, b) {
-    return Math.abs((a - b + 540) % 360 - 180);
-  }
+  function angleDifference(a, b) { return Math.abs((a - b + 540) % 360 - 180); }
 
   function getBatterySoc() {
     const text = el('obdSoc')?.textContent || '';
@@ -99,7 +100,6 @@
     el('chargerThreshold').value = String(state.threshold);
     el('chargerThreshold').disabled = state.mode !== 'low';
     el('chargerThresholdValue').textContent = `${state.threshold}%`;
-    el('tomtomApiKey').value = state.apiKey;
   }
 
   function settingsClose() { el('settingsOverlay')?.classList.remove('visible'); }
@@ -108,115 +108,145 @@
     const selected = el('settingsOverlay')?.querySelector('input[name="chargerMode"]:checked');
     state.mode = selected?.value || 'off';
     state.threshold = Number(el('chargerThreshold')?.value || DEFAULTS.threshold);
-    state.apiKey = (el('tomtomApiKey')?.value || '').trim();
     localStorage.setItem(STORE.mode, state.mode);
     localStorage.setItem(STORE.threshold, String(state.threshold));
-    if (state.apiKey) localStorage.setItem(STORE.apiKey, state.apiKey);
-    else localStorage.removeItem(STORE.apiKey);
     settingsClose();
     state.lastSearchAt = 0;
+    state.lastSearchPoint = null;
     if (state.mode === 'off') hideBanner();
     else evaluateSearch(true);
   }
 
-  async function fetchJson(url, timeoutMs = 12000) {
+  async function fetchOverpass(endpoint, query) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), 22000);
     try {
-      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error(`Servicio de cargadores HTTP ${response.status}`);
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+        cache: 'no-store'
+      });
+      if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
       return await response.json();
     } finally { clearTimeout(timeout); }
   }
 
   async function searchStations(point) {
-    const params = new URLSearchParams({
-      key: state.apiKey,
-      lat: String(point.lat),
-      lon: String(point.lon),
-      radius: '20000',
-      categorySet: '7309',
-      limit: '50',
-      view: 'Unified'
-    });
-    const data = await fetchJson(`https://api.tomtom.com/search/2/nearbySearch/.json?${params}`);
-    return Array.isArray(data.results) ? data.results : [];
+    const lat = point.lat.toFixed(5);
+    const lon = point.lon.toFixed(5);
+    const radius = SEARCH_RADIUS_METERS;
+    const query = `[out:json][timeout:20];(node["amenity"="charging_station"](around:${radius},${lat},${lon});way["amenity"="charging_station"](around:${radius},${lat},${lon});relation["amenity"="charging_station"](around:${radius},${lat},${lon}););out center tags;`;
+    let lastError;
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      try {
+        const data = await fetchOverpass(endpoint, query);
+        return Array.isArray(data.elements) ? data.elements : [];
+      } catch (error) { lastError = error; }
+    }
+    throw lastError || new Error('No hay servidores Overpass disponibles');
   }
 
-  function forwardCandidates(results, point, heading) {
-    return results.map(result => {
-      const pos = result.position;
-      if (!pos || !Number.isFinite(pos.lat) || !Number.isFinite(pos.lon)) return null;
-      const stationPoint = { lat: pos.lat, lon: pos.lon };
-      const distance = distanceMeters(point, stationPoint);
-      if (distance < 120 || distance > 20000) return null;
-      const bearing = bearingTo(point, stationPoint);
+  function elementPosition(element) {
+    if (Number.isFinite(element.lat) && Number.isFinite(element.lon)) return { lat: element.lat, lon: element.lon };
+    if (element.center && Number.isFinite(element.center.lat) && Number.isFinite(element.center.lon)) {
+      return { lat: element.center.lat, lon: element.center.lon };
+    }
+    return null;
+  }
+
+  function isExplicitlyOutOfService(tags) {
+    const status = String(tags.operational_status || tags.status || '').toLowerCase();
+    return /broken|closed|out.of.service|disused|planned|construction/.test(status) || tags.disused === 'yes' || tags.abandoned === 'yes';
+  }
+
+  function parsePower(tags) {
+    const values = [];
+    for (const [key, value] of Object.entries(tags)) {
+      if (!/(output|max_power|charging_station:output)$/i.test(key)) continue;
+      const match = String(value).match(/(\d+(?:[.,]\d+)?)\s*(?:kw)?/i);
+      if (match) {
+        const n = Number(match[1].replace(',', '.'));
+        if (Number.isFinite(n) && n > 0 && n <= 1000) values.push(n);
+      }
+    }
+    return values.length ? Math.max(...values) : null;
+  }
+
+  function parseConnectors(tags) {
+    const labels = [];
+    const connectorNames = {
+      ccs: 'CCS', ccs2: 'CCS2', type2: 'Tipo 2', type2_combo: 'CCS', chademo: 'CHAdeMO',
+      tesla_supercharger: 'Tesla Supercharger', tesla_destination: 'Tesla', type1: 'Tipo 1',
+      schuko: 'Schuko', pantograph: 'Pantógrafo'
+    };
+    for (const [key, value] of Object.entries(tags)) {
+      const match = key.match(/^socket:([^:]+)$/);
+      if (!match || !value || /^(no|0|false)$/i.test(String(value))) continue;
+      const name = connectorNames[match[1].toLowerCase()] || match[1].replace(/_/g, ' ');
+      if (!labels.includes(name)) labels.push(name);
+    }
+    return labels;
+  }
+
+  function forwardCandidates(elements, point, heading) {
+    return elements.map(element => {
+      const tags = element.tags || {};
+      const position = elementPosition(element);
+      if (!position || isExplicitlyOutOfService(tags)) return null;
+      const distance = distanceMeters(point, position);
+      if (distance < 120 || distance > SEARCH_RADIUS_METERS) return null;
+      const bearing = bearingTo(point, position);
       const difference = angleDifference(heading, bearing);
       if (difference > 65) return null;
       const projection = distance * Math.cos(difference * Math.PI / 180);
       if (projection <= 0) return null;
-      const availabilityId = result.dataSources?.chargingAvailability?.id;
-      if (!availabilityId) return null;
-      return { result, position: stationPoint, distance, bearing, projection, availabilityId };
-    }).filter(Boolean).sort((a, b) => a.projection - b.projection).slice(0, 12);
+      return { element, tags, position, distance, bearing, projection };
+    }).filter(Boolean).sort((a, b) => a.projection - b.projection);
   }
 
-  async function getAvailability(candidate) {
-    const params = new URLSearchParams({ key: state.apiKey, chargingAvailability: candidate.availabilityId });
-    const data = await fetchJson(`https://api.tomtom.com/search/2/chargingAvailability.json?${params}`, 9000);
-    const connectors = Array.isArray(data.connectors) ? data.connectors : [];
-    let available = 0;
-    let total = 0;
-    let maxPower = 0;
-    for (const connector of connectors) {
-      const current = connector.availability?.current || {};
-      available += Number(current.available) || 0;
-      total += Number(connector.total) || 0;
-      for (const level of connector.availability?.perPowerLevel || []) {
-        if ((Number(level.available) || 0) > 0) maxPower = Math.max(maxPower, Number(level.powerKW) || 0);
-      }
-    }
-    return { available, total, maxPower, known: connectors.length > 0 };
+  function describeStation(candidate) {
+    const { tags, position, distance } = candidate;
+    const name = tags.name || tags.operator || tags.network || 'Punto de recarga';
+    const connectors = parseConnectors(tags);
+    const power = parsePower(tags);
+    const capacity = Number(tags.capacity);
+    const address = [tags['addr:street'], tags['addr:housenumber'], tags['addr:city']].filter(Boolean).join(' ');
+    const distanceText = distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
+    const parts = [name, `${distanceText} en línea recta`];
+    if (connectors.length) parts.push(connectors.slice(0, 3).join('/'));
+    if (power) parts.push(`hasta ${Math.round(power)} kW`);
+    if (Number.isFinite(capacity) && capacity > 0) parts.push(`${capacity} plaza(s)`);
+    if (tags.access === 'private') parts.push('acceso privado');
+    else if (tags.access === 'customers') parts.push('solo clientes');
+    if (address) parts.push(address);
+    parts.push('ocupación no publicada');
+    return { name, detail: parts.join(' · '), position, tags };
   }
 
   async function performSearch() {
-    if (state.pending || !state.point || state.heading === null || !state.apiKey || navigator.onLine === false) return;
+    if (state.pending || !state.point || state.heading === null || navigator.onLine === false) return;
     state.pending = true;
     const requestId = ++state.requestId;
     const point = { lat: state.point.lat, lon: state.point.lon };
     const heading = state.heading;
     try {
-      const results = await searchStations(point);
+      const elements = await searchStations(point);
       if (requestId !== state.requestId || !modeIsActive()) return;
-      const candidates = forwardCandidates(results, point, heading);
+      const candidates = forwardCandidates(elements, point, heading);
       if (!candidates.length) {
-        showBanner('⚡ SIN CARGADORES LIBRES CONFIRMADOS', 'No se han encontrado puntos con disponibilidad verificable por delante.');
+        showBanner('⚡ SIN PUNTOS POR DELANTE', 'No se han encontrado estaciones de recarga en los próximos 20 km y dentro del sentido de marcha.');
         return;
       }
-      // Consultar disponibilidad solo para los candidatos más cercanos en el cono de marcha.
-      const checks = await Promise.all(candidates.slice(0, 8).map(async candidate => {
-        try { return { candidate, availability: await getAvailability(candidate) }; }
-        catch (_) { return { candidate, availability: null }; }
-      }));
-      if (requestId !== state.requestId || !modeIsActive()) return;
-      const free = checks.filter(item => item.availability?.known && item.availability.available > 0)
-        .sort((a, b) => a.candidate.projection - b.candidate.projection);
-      if (!free.length) {
-        showBanner('⚡ SIN CARGADORES LIBRES CONFIRMADOS', 'Los puntos por delante están ocupados o su disponibilidad no se puede confirmar.');
-        return;
-      }
-      const { candidate, availability } = free[0];
-      const poi = candidate.result.poi || {};
-      const name = poi.name || candidate.result.address?.freeformAddress || 'Punto de recarga';
-      const power = availability.maxPower > 0 ? ` · hasta ${Math.round(availability.maxPower)} kW` : '';
-      const distance = candidate.distance >= 1000 ? `${(candidate.distance / 1000).toFixed(1)} km` : `${Math.round(candidate.distance)} m`;
-      const address = candidate.result.address?.freeformAddress || '';
-      const detail = `${name} · ${distance} · ${availability.available} libre(s)${power}${address ? ` · ${address}` : ''}`;
-      state.selected = { ...candidate, name, availability };
-      showBanner('⚡ CARGADOR LIBRE POR DELANTE', detail, candidate);
+      const station = describeStation(candidates[0]);
+      state.selected = { ...candidates[0], ...station };
+      showBanner('⚡ PUNTO DE RECARGA POR DELANTE', station.detail, station);
     } catch (error) {
-      console.warn('Buscador de cargadores:', error);
-      showBanner('⚡ BUSCADOR DE CARGADORES', error?.name === 'AbortError' ? 'Tiempo de espera agotado al consultar disponibilidad.' : 'No se ha podido consultar el servicio. Revisa la clave API y la conexión.');
+      console.warn('Buscador gratuito de cargadores:', error);
+      showBanner('⚡ BUSCADOR DE CARGADORES', error?.name === 'AbortError'
+        ? 'La consulta gratuita de OpenStreetMap ha agotado el tiempo de espera.'
+        : 'No se ha podido consultar Overpass. Se volverá a intentar más adelante.');
     } finally {
       state.pending = false;
       state.lastSearchAt = Date.now();
@@ -232,17 +262,13 @@
       return;
     }
     if (!modeIsActive()) { hideBanner(); return; }
-    if (!state.apiKey) {
-      showBanner('⚡ CONFIGURA LA CLAVE DE CARGADORES', 'Abre ⚙ Configuración e introduce una clave TomTom con acceso a disponibilidad dinámica.');
-      return;
-    }
     if (!state.point || state.heading === null) {
-      showBanner('⚡ BUSCANDO CARGADORES', 'Esperando GPS y un sentido de marcha fiable…');
+      showBanner('⚡ BUSCADOR DIRECCIONAL', 'Esperando GPS y un sentido de marcha fiable…');
       return;
     }
     const moved = state.lastSearchPoint ? distanceMeters(state.lastSearchPoint, state.point) : Infinity;
     const turned = state.lastSearchHeading === null ? Infinity : angleDifference(state.lastSearchHeading, state.heading);
-    if (!force && Date.now() - state.lastSearchAt < 60000 && moved < 500 && turned < 25) return;
+    if (!force && Date.now() - state.lastSearchAt < MIN_SEARCH_INTERVAL_MS && moved < MIN_MOVEMENT_METERS && turned < 35) return;
     performSearch();
   }
 

@@ -1,23 +1,20 @@
-EV COCKPIT — V21 · BUSCADOR DIRECCIONAL DE CARGADORES
+EV COCKPIT — V22 · BUSCADOR GRATUITO DE PUNTOS DE RECARGA
 
-NUEVO
-- Pantalla de configuración accesible desde el botón ⚙ del cockpit.
-- Tres modos: buscar siempre, buscar cuando el SOC sea inferior al umbral o no mostrar.
-- Umbral configurable entre 10% y 60% (por defecto 20%).
-- Consulta de puntos de recarga cercanos mediante TomTom Search API y de disponibilidad dinámica mediante Charging Availability API.
-- Filtrado direccional: solo considera puntos situados por delante del vehículo y dentro de un cono de ±65° respecto al sentido GPS.
-- Elige el punto libre más próximo por delante, muestra distancia, dirección, número de conectores libres y potencia máxima disponible cuando el proveedor la informa.
-- Estados ocupados, desconocidos o fuera de servicio nunca se anuncian como libres.
-- Botón «Ver» abre la ubicación del cargador en Google Maps; no inicia una ruta ni modifica el cockpit de navegación.
-- Consultas limitadas: refresco mínimo de 60 segundos y solo se repite antes si el vehículo se desplaza al menos 500 m o cambia el rumbo 25°.
-- Configuración y clave API se guardan en localStorage del navegador.
+CAMBIOS
+- Se elimina la dependencia de TomTom y su clave API.
+- Búsqueda gratuita de puntos de recarga mediante OpenStreetMap y servidores públicos de Overpass, sin registro, clave ni suscripción.
+- Se mantienen los tres modos: buscar siempre, buscar bajo el umbral SOC configurado o no mostrar.
+- Filtrado direccional: muestra estaciones situadas por delante, dentro de un cono de ±65° respecto al rumbo GPS, hasta 20 km.
+- Presenta nombre, operador, conectores, potencia, capacidad y dirección cuando esos datos están disponibles en OSM.
+- El botón «Mapa» abre la ubicación en Google Maps; no inicia una ruta ni modifica la navegación del cockpit.
+- Consultas limitadas: refresco mínimo de 90 segundos y solo se repite antes si el vehículo se desplaza al menos 750 m o cambia el rumbo 35°. Se utiliza un servidor Overpass alternativo si el principal no responde.
+- Atribución visible: OpenStreetMap contributors · ODbL.
 
-REQUISITOS / LIMITACIONES
-- Se necesita una clave TomTom con acceso a la búsqueda de POI de recarga y al servicio de disponibilidad dinámica. La clave se introduce en Configuración.
-- Al estar alojada en GitHub Pages, la clave se utiliza desde el navegador y puede ser inspeccionada por quien acceda al dispositivo. Restringirla al dominio de GitHub Pages en el panel TomTom y aplicar límites de uso.
-- La disponibilidad procede del proveedor y puede retrasarse respecto al estado físico real del cargador. El sistema solo muestra libre cuando el proveedor devuelve al menos un punto disponible.
-- En modo «batería baja», el SOC debe estar disponible como porcentaje numérico validado en el panel OBD. En V21, las escalas del DID F22F del Deepal siguen pendientes de validar; por tanto, el modo bajo batería espera un SOC válido y no interpreta bytes RAW como porcentaje. En Tesla el SOC sigue pendiente de validar por CAN.
-- La dirección de marcha depende del rumbo GPS. Si no hay rumbo fiable, no se realiza búsqueda direccional.
+LIMITACIONES IMPORTANTES
+- OSM/Overpass informa de la ubicación y características registradas de los cargadores, pero no ofrece ocupación de conectores en tiempo real. V22 NO puede determinar si están libres, ocupados o averiados al llegar. Por eso el indicador se denomina «Punto de recarga por delante» y muestra «ocupación no publicada».
+- La distancia se calcula en línea recta, no por la ruta real de carretera. El filtro direccional usa el rumbo GPS y puede incluir estaciones en carreteras paralelas.
+- En modo «batería baja», el SOC debe estar disponible como porcentaje numérico validado en el panel OBD. Las escalas del DID F22F del Deepal siguen pendientes de validar; no se interpretan bytes RAW como porcentaje. En Tesla el SOC sigue pendiente de validar por CAN.
+- Los servidores públicos Overpass son recursos compartidos; las consultas se limitan para evitar uso excesivo. Si no responden, se informa del error y se reintenta más adelante.
 
 VERSIÓN
-- V21. Service Worker cache: ev-cockpit-pwa-v21.
+- V22. Service Worker cache: ev-cockpit-pwa-v22.
