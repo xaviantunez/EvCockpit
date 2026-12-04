@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ev-cockpit-pwa-v18';
+const CACHE_NAME = 'ev-cockpit-pwa-v19';
 const APP_ROOT = new URL('./', self.registration.scope);
 const INDEX_URL = new URL('index.html', APP_ROOT).href;
 const ASSETS = [APP_ROOT.href, INDEX_URL, new URL('app.js', APP_ROOT).href, new URL('obd.js', APP_ROOT).href, new URL('road-data.js', APP_ROOT).href, new URL('manifest.json', APP_ROOT).href, new URL('icon-192.png', APP_ROOT).href, new URL('icon-512.png', APP_ROOT).href, new URL('apple-touch-icon.png', APP_ROOT).href];

@@ -1,4 +1,4 @@
-EV COCKPIT — V18 · PERFILES OBD DEEPAL / TESLA CON VGATE BLE
+EV COCKPIT — V19 · PERFILES OBD DEEPAL / TESLA CON VGATE BLE
 
 CAMBIO PRINCIPAL
 
@@ -48,11 +48,13 @@ CAMBIO V17:
 - En orientación vertical se conserva la distribución anterior para mantener legibilidad.
 
 
-V18 — PERFILES OBD BLE
+V19 — PERFILES OBD BLE
 - Selector de vehículo persistente: Deepal S05 Pro, Tesla Model 3 2026 Standard Range y Long Range.
-- Registro de perfiles de adaptador separado de los perfiles de vehículo. V18 incluye Vgate iCar Pro 2S BLE; se podrán añadir UUIDs y comandos de inicialización para otro adaptador sin reescribir los perfiles de coche.
+- Registro de perfiles de adaptador separado de los perfiles de vehículo. V19 incluye Vgate iCar Pro 2S BLE; se podrán añadir UUIDs y comandos de inicialización para otro adaptador sin reescribir los perfiles de coche.
 - Identificación del adaptador mediante ATI, ATDP y ATDPN.
 - Deepal conserva las consultas Mode 22 F22F/F228/F229; los bytes siguen etiquetados como RAW porque sus escalas no están validadas.
 - Tesla no ejecuta consultas Deepal ni PIDs inventados. Por ahora realiza diagnóstico ELM/protocolo y deja CAN como pendiente de validación física del Vgate y del acceso CAN del Model 3 Highland.
 - No se envían comandos de escritura, borrado DTC ni actuadores.
 - La compatibilidad del Vgate iCar Pro 2S con la recepción CAN necesaria para Tesla NO está confirmada; el selector y el diagnóstico preparan la arquitectura, no certifican esa compatibilidad.
+
+V19: control OBD unificado con estado de conexión en el propio botón; al pulsarlo desconectado permite seleccionar vehículo y conecta el perfil elegido. Eliminado el pie OpenStreetMap para liberar altura; versión discreta superpuesta sin ocupar espacio de maquetación.

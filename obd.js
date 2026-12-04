@@ -87,16 +87,26 @@
   }
 
   function renderStatus(message, connected = state.connected) {
-    setText('obdStatus', message);
-    const dot = el('obdDot');
-    if (dot) dot.classList.toggle('connected', connected);
     updateTestPanel();
     const btn = el('obdConnectBtn');
     if (btn) {
-      btn.textContent = state.connecting ? 'Conectando…' : (connected ? 'Desconectar OBD' : 'Conectar OBD');
+      btn.textContent = state.connecting ? 'Conectando…' : (connected ? 'OBD CONECTADO · DESCONECTAR' : 'OBD DESCONECTADO');
       btn.disabled = state.connecting;
-      btn.setAttribute('aria-label', state.connecting ? 'Conectando al adaptador OBD' : (connected ? 'Desconectar adaptador OBD' : 'Conectar adaptador OBD'));
+      btn.classList.toggle('connected', !!connected && !state.connecting);
+      btn.classList.toggle('connecting', !!state.connecting);
+      btn.setAttribute('aria-label', state.connecting ? 'Conectando al adaptador OBD' : (connected ? 'OBD conectado. Pulsar para desconectar' : 'OBD desconectado. Pulsar para seleccionar vehículo'));
+      btn.setAttribute('aria-expanded', String(!connected && !state.connecting && !el('obdVehiclePicker')?.hidden));
     }
+  }
+
+  function showVehiclePicker(show) {
+    const picker = el('obdVehiclePicker');
+    const select = el('obdVehicleProfile');
+    if (!picker || !select) return;
+    picker.hidden = !show;
+    if (show) { select.value = ''; select.focus(); }
+    const btn = el('obdConnectBtn');
+    if (btn) btn.setAttribute('aria-expanded', String(show));
   }
 
   function onNotification(event) {
@@ -336,7 +346,7 @@
 
   function copyLog() {
     const content = [
-      'EV Cockpit V18 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      'EV Cockpit V19 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
       `Adapter profile: ${adapterProfile().label}`, `Adapter: ${state.device?.name || 'unknown'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
@@ -351,9 +361,18 @@
 
   function init() {
     const selector = el('obdVehicleProfile');
-    if (selector) { selector.value = state.profileId; selector.addEventListener('change', () => changeVehicle(selector.value)); }
+    if (selector) selector.addEventListener('change', async () => {
+      const nextId = selector.value;
+      if (!VEHICLES[nextId] || state.connected || state.connecting) return;
+      await changeVehicle(nextId);
+      showVehiclePicker(false);
+      connect();
+    });
     const connectBtn = el('obdConnectBtn');
-    if (connectBtn) connectBtn.addEventListener('click', () => { if (state.connected) cleanup(true); else if (!state.connecting) connect(); });
+    if (connectBtn) connectBtn.addEventListener('click', () => {
+      if (state.connected) { showVehiclePicker(false); cleanup(true); }
+      else if (!state.connecting) showVehiclePicker(!!el('obdVehiclePicker')?.hidden);
+    });
     const copyBtn = el('obdCopyBtn'); if (copyBtn) copyBtn.addEventListener('click', copyLog);
     const pollBtn = el('obdTestPoll');
     if (pollBtn) pollBtn.addEventListener('click', () => {
@@ -367,7 +386,7 @@
     if (version) version.addEventListener('click', () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } });
     if (!navigator.bluetooth) renderStatus('BLE no disponible aquí', false); else renderStatus('OBD sin conectar', false);
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
-    addLog(`V18: perfil de adaptador ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
+    addLog(`V19: perfil de adaptador ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
     addLog('Tesla CAN: no se lanzan PIDs ni tramas sin confirmar primero compatibilidad y mapa de señales.');
   }
 
