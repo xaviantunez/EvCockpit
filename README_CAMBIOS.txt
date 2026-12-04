@@ -1,4 +1,4 @@
-EV COCKPIT — V19 · PERFILES OBD DEEPAL / TESLA CON VGATE BLE
+EV COCKPIT — V20 · DETECCIÓN DE COMPATIBILIDAD WEB BLUETOOTH EN IOS
 
 CAMBIO PRINCIPAL
 
@@ -58,3 +58,11 @@ V19 — PERFILES OBD BLE
 - La compatibilidad del Vgate iCar Pro 2S con la recepción CAN necesaria para Tesla NO está confirmada; el selector y el diagnóstico preparan la arquitectura, no certifican esa compatibilidad.
 
 V19: control OBD unificado con estado de conexión en el propio botón; al pulsarlo desconectado permite seleccionar vehículo y conecta el perfil elegido. Eliminado el pie OpenStreetMap para liberar altura; versión discreta superpuesta sin ocupar espacio de maquetación.
+
+
+V20 — DETECCIÓN DE NAVEGADOR EN IOS
+- Detecta iPhone/iPad (incluido iPadOS que se identifica como Mac con pantalla táctil) y reconoce Bluefy, WebBLE, Chrome, Firefox, Edge, Opera, DuckDuckGo, Yandex y Safari mediante el identificador del navegador.
+- Comprueba la disponibilidad real de navigator.bluetooth.requestDevice, no solo el nombre del navegador.
+- Si el dispositivo es iOS y el navegador no expone Web Bluetooth, oculta toda la banda OBD2 (datos, botón, selector y diagnóstico) y muestra un aviso con el navegador detectado.
+- Si Web Bluetooth está disponible, mantiene el panel OBD2. En otros sistemas conserva el comportamiento anterior.
+- La detección no garantiza que el adaptador Vgate conecte: solo confirma que el navegador expone la API necesaria.

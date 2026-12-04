@@ -346,7 +346,7 @@
 
   function copyLog() {
     const content = [
-      'EV Cockpit V19 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      'EV Cockpit V20 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
       `Adapter profile: ${adapterProfile().label}`, `Adapter: ${state.device?.name || 'unknown'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
@@ -359,7 +359,45 @@
     else addLog('Portapapeles no disponible en este navegador');
   }
 
+  function detectIOSBrowser() {
+    const ua = navigator.userAgent || '';
+    const platform = navigator.platform || '';
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!isIOS) return { isIOS: false, browser: '' };
+
+    let browser = 'navegador no identificado';
+    if (/Bluefy/i.test(ua)) browser = 'Bluefy';
+    else if (/WebBLE/i.test(ua)) browser = 'WebBLE';
+    else if (/CriOS/i.test(ua)) browser = 'Chrome';
+    else if (/FxiOS/i.test(ua)) browser = 'Firefox';
+    else if (/EdgiOS/i.test(ua)) browser = 'Edge';
+    else if (/OPiOS/i.test(ua)) browser = 'Opera';
+    else if (/DuckDuckGo/i.test(ua)) browser = 'DuckDuckGo';
+    else if (/YaBrowser/i.test(ua)) browser = 'Yandex';
+    else if (/Safari/i.test(ua)) browser = 'Safari';
+    return { isIOS: true, browser };
+  }
+
+  function applyPlatformOBDCompatibility() {
+    const platform = detectIOSBrowser();
+    const bluetoothAvailable = !!navigator.bluetooth && typeof navigator.bluetooth.requestDevice === 'function';
+    const strip = document.querySelector('.obd-strip');
+    const notice = el('obdUnavailableNotice');
+    if (!platform.isIOS || bluetoothAvailable) return true;
+
+    // En iOS no compatible ocultamos toda la telemetría y los controles OBD,
+    // evitando reservar espacio inútil en el cockpit.
+    if (strip) strip.hidden = true;
+    if (notice) {
+      notice.textContent = `iOS · ${platform.browser}: Web Bluetooth no está disponible en este navegador. La conexión OBD2 no estará disponible; se ha ocultado el panel OBD.`;
+      notice.hidden = false;
+      notice.classList.add('visible');
+    }
+    return false;
+  }
+
   function init() {
+    if (!applyPlatformOBDCompatibility()) return;
     const selector = el('obdVehicleProfile');
     if (selector) selector.addEventListener('change', async () => {
       const nextId = selector.value;
@@ -386,7 +424,7 @@
     if (version) version.addEventListener('click', () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } });
     if (!navigator.bluetooth) renderStatus('BLE no disponible aquí', false); else renderStatus('OBD sin conectar', false);
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
-    addLog(`V19: perfil de adaptador ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
+    addLog(`V20: perfil de adaptador ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
     addLog('Tesla CAN: no se lanzan PIDs ni tramas sin confirmar primero compatibilidad y mapa de señales.');
   }
 

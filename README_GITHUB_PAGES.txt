@@ -11,3 +11,5 @@ La geocodificación inversa necesita conexión a Internet. Los límites y señal
 V19: perfiles OBD seleccionables Deepal S05 Pro / Tesla Model 3 2026 SR-LR. Adaptador previsto Vgate iCar Pro 2S BLE; compatibilidad CAN Tesla pendiente de validación.
 
 V19: control OBD unificado con estado de conexión en el propio botón; al pulsarlo desconectado permite seleccionar vehículo y conecta el perfil elegido. Eliminado el pie OpenStreetMap para liberar altura; versión discreta superpuesta sin ocupar espacio de maquetación.
+
+V20: en iPhone/iPad detecta el navegador y comprueba la API Web Bluetooth. Si no está disponible, oculta los datos y controles OBD2 y muestra un aviso indicando que no se podrá conectar. Bluefy/WebBLE solo muestran el panel si realmente exponen navigator.bluetooth.
