@@ -53,6 +53,9 @@
     .map-credit { color: #8FA3BF; font-size: 10px; text-align: center; padding-bottom: 4px; }
     .map-credit a { color: inherit; }
     .obd-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:5px 7px; margin:0 0 5px; }
+    .obd-profile-bar { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:1px 0 5px; border-bottom:1px solid #263648; }
+    .obd-profile-label { color:#8FA3BF; font-size:9px; font-weight:800; white-space:nowrap; }
+    .obd-profile-select { min-width:0; max-width:78%; background:#1b2a3a; color:#EAF3FF; border:1px solid #40566d; border-radius:7px; padding:5px 7px; font-size:10px; font-weight:700; }
     .obd-cell { min-width:0; text-align:center; }
     .obd-label { color:#8FA3BF; font-size:8px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
     .obd-value { color:#EAF3FF; font-size:13px; font-weight:900; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -150,6 +153,7 @@
  </div>
 
  <section class="obd-strip" aria-label="Telemetría OBD del vehículo">
+   <div class="obd-profile-bar"><label class="obd-profile-label" for="obdVehicleProfile">VEHÍCULO</label><select id="obdVehicleProfile" class="obd-profile-select" aria-label="Seleccionar perfil de vehículo"><option value="deepal-s05-pro">Deepal S05 Pro</option><option value="tesla-model3-2026-sr">Tesla Model 3 2026 · Standard Range</option><option value="tesla-model3-2026-lr">Tesla Model 3 2026 · Long Range</option></select></div>
    <div class="obd-cell"><div class="obd-label">BATERÍA · SOC</div><div id="obdSoc" class="obd-value">—</div></div>
    <div class="obd-cell"><div class="obd-label">CONSUMO INST.</div><div id="obdInstant" class="obd-value">—</div></div>
    <div class="obd-cell"><div class="obd-label">CONSUMO MEDIO</div><div id="obdAverage" class="obd-value">—</div></div>
@@ -160,16 +164,19 @@
    <div id="obdTestPanel" class="obd-test-panel" aria-hidden="true">
      <div class="obd-test-head"><span>DIAGNÓSTICO OBD · PANEL DE TEST</span><button id="obdTestClose" class="muted" type="button">Cerrar</button></div>
      <div class="obd-test-grid">
-       <span>Adaptador: <b id="obdTestDevice">—</b></span><span>Estado: <b id="obdTestConnection">Desconectado</b></span>
+       <span>Vehículo: <b id="obdTestVehicle">Deepal S05 Pro</b></span><span>Perfil adaptador: <b id="obdTestAdapterProfile">Vgate iCar Pro 2S BLE</b></span>
+       <span>Dispositivo BLE: <b id="obdTestDevice">—</b></span><span>Estado: <b id="obdTestConnection">Desconectado</b></span>
        <span>Servicio BLE: <b id="obdTestService">—</b></span><span>Canales RX/TX: <b id="obdTestChars">—</b></span>
+       <span>Perfil CAN: <b id="obdTestCanStatus">No comprobado</b></span><span>Versión ELM: <b id="obdElmVersion">—</b></span>
+       <span>Protocolo informado: <b id="obdElmProtocol">—</b></span>
        <span>PID F22F SOC: <b id="obdRawSoc">sin lectura</b></span><span>PID F228 tensión: <b id="obdRawVoltage">sin lectura</b></span>
        <span>PID F229 corriente: <b id="obdRawCurrent">sin lectura</b></span><span>Última lectura: <b id="obdUpdated">Sin datos</b></span>
      </div>
-     <div class="obd-test-actions"><button id="obdTestPoll" type="button">Consultar PIDs ahora</button><button id="obdCopyBtn" type="button" class="muted">Copiar diagnóstico</button></div>
+     <div class="obd-test-actions"><button id="obdTestPoll" type="button">Ejecutar diagnóstico</button><button id="obdCopyBtn" type="button" class="muted">Copiar diagnóstico</button></div>
      <pre id="obdLog" class="obd-log">Esperando conexión…</pre>
    </div>
  </section>
- <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V17</span></footer>
+ <footer class="map-credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Sigue la señalización real <span id="wakeStatus" class="wake-status">Activando pantalla…</span><span id="appVersion" class="app-version" aria-label="Versión compilada">V18</span></footer>
  <div id="updateBanner" class="update-banner" role="status" aria-live="polite">
    <div class="update-banner-text"><strong>Nueva versión disponible</strong><br>Actualiza EV Cockpit sin reinstalar.</div>
    <button id="updateNowBtn" type="button">Actualizar</button>
