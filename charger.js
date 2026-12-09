@@ -1,14 +1,22 @@
-/* EV Cockpit V24 · búsqueda manual del cargador más cercano.
- * Datos de ubicación OSM/Overpass; no incluye disponibilidad en tiempo real.
+/* EV Cockpit V27 · MITECO + DGT DATEX2 + respaldo OSM/Overpass.
+ * Los datos del catálogo son estáticos: no confirman disponibilidad en tiempo real.
  */
 (() => {
   'use strict';
+  // Réplicas globales gratuitas. Se prueban en secuencia para tolerar caídas/saturación.
   const ENDPOINTS = [
     'https://overpass.private.coffee/api/interpreter',
-    'https://overpass-api.de/api/interpreter'
+    'https://z.overpass-api.de/api/interpreter',
+    'https://lz4.overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
   ];
   const RADIUS = 20000;
-  const state = { point: null, pending: false };
+  const MITECO_CSV = 'https://energia.serviciosmin.gob.es/Ripree/ExportarInstalaciones/Export';
+  const DGT_RESOURCE_ID = '55b71ea0-632f-4d25-986d-6ecad50a4b8f';
+  const DGT_RESOURCE_API = `https://nap.dgt.es/api/3/action/resource_show?id=${DGT_RESOURCE_ID}`;
+  const state = { point: null, heading: null, pending: false };
+  const catalogCache = { records: null, fetchedAt: 0, pending: null };
+  const CATALOG_TTL = 24 * 60 * 60 * 1000;
   const el = id => document.getElementById(id);
 
   function distanceMeters(a, b) {
@@ -38,37 +46,228 @@
     }
     return vals.length ? Math.max(...vals) : null;
   }
+  function normalizeKey(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+  function parseCsv(text) {
+    const firstLine = (text.split(/\r?\n/, 1)[0] || '');
+    const delimiters = [';', ',', '\t'];
+    const delimiter = delimiters.sort((a,b) => firstLine.split(a).length - firstLine.split(b).length).pop();
+    const rows=[]; let row=[], cell='', quoted=false;
+    for(let i=0;i<text.length;i++) {
+      const ch=text[i];
+      if(ch==='"' && quoted && text[i+1]==='"'){cell+='"';i++;continue;}
+      if(ch==='"'){quoted=!quoted;continue;}
+      if(ch===delimiter && !quoted){row.push(cell);cell='';continue;}
+      if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell='';continue;}
+      cell+=ch;
+    }
+    row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
+    if(rows.length<2) throw new Error('El CSV oficial no contiene filas reconocibles');
+    const headers=rows.shift().map(v=>v.replace(/^\uFEFF/, '').trim());
+    return rows.map(values=>Object.fromEntries(headers.map((h,i)=>[normalizeKey(h),String(values[i]??'').trim()])));
+  }
+  function firstField(row, names) {
+    for(const name of names){const value=row[normalizeKey(name)];if(value!==undefined&&value!=='')return value;}
+    return '';
+  }
+  function parseCoordinatePair(value) {
+    const m=String(value||'').match(/(-?\d{1,3}(?:[.,]\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:[.,]\d+)?)/);
+    if(!m)return null;
+    const a=Number(m[1].replace(',','.')),b=Number(m[2].replace(',','.'));
+    if(!Number.isFinite(a)||!Number.isFinite(b))return null;
+    // Para el ámbito español distinguimos el orden por el rango geográfico.
+    // España: longitud aprox. -18..5 y latitud 27..44.
+    if(a>=-18.5&&a<=5.5&&b>=27&&b<=44.5) return {lat:b,lon:a}; // lon,lat (WKT)
+    if(a>=27&&a<=44.5&&b>=-18.5&&b<=5.5) return {lat:a,lon:b}; // lat,lon
+    if(Math.abs(a)>90&&Math.abs(b)<=90) return {lat:b,lon:a};
+    if(Math.abs(b)>90&&Math.abs(a)<=90) return {lat:a,lon:b};
+    return null; // orden ambiguo: mejor no colocar un cargador en coordenadas dudosas
+  }
+  function officialRecords(csvText) {
+    const rows=parseCsv(csvText), records=[];
+    for(const row of rows){
+      const latRaw=firstField(row,['latitud','latitude','lat','coordenada y','y']);
+      const lonRaw=firstField(row,['longitud','longitude','lon','lng','coordenada x','x']);
+      let position=null;
+      if(latRaw&&lonRaw){const lat=Number(latRaw.replace(',','.')),lon=Number(lonRaw.replace(',','.'));if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)position={lat,lon};}
+      if(!position){
+        const geometry=firstField(row,['coordenadas','coordenada','geometry','geom','wkt','ubicacion','location','posicion']);
+        position=parseCoordinatePair(geometry);
+      }
+      if(!position) continue;
+      const tags={
+        name:firstField(row,['nombre','denominacion','estacion','instalacion','nombre instalacion','nombre del punto de recarga']),
+        operator:firstField(row,['titular','operador','empresa','razon social']),
+        connector:firstField(row,['tipo conector','conector','conectores','tipo de conector']),
+        power:firstField(row,['potencia','potencia kw','potencia maxima','potencia maxima kw']),
+        address:firstField(row,['direccion','direccion completa','via']),
+        town:firstField(row,['municipio','localidad','poblacion']),
+        province:firstField(row,['provincia']),
+        status:firstField(row,['estado','situacion','estado operativo'])
+      };
+      records.push({position,tags,source:'MITECO'});
+    }
+    if(!records.length) throw new Error('No se han podido reconocer coordenadas en el CSV del MITECO');
+    return records;
+  }
+  async function fetchMiteco() {
+    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+    try {
+      const response=await fetch(MITECO_CSV,{method:'GET',headers:{'Accept':'text/csv,application/octet-stream;q=0.9,*/*;q=0.8'},signal:controller.signal,cache:'no-store',credentials:'omit',mode:'cors'});
+      if(!response.ok) throw new Error(`HTTP ${response.status}`);
+      const text=await response.text();
+      if(!text || /<html|<!doctype/i.test(text.slice(0,500))) throw new Error('La descarga oficial no ha devuelto un CSV');
+      return officialRecords(text);
+    } catch(error) {
+      if(error.name==='AbortError') throw new Error('tiempo de espera agotado al consultar MITECO');
+      throw error;
+    } finally {clearTimeout(timeout);}
+  }
+  function xmlName(node) { return String(node.localName || node.nodeName || '').split(':').pop().toLowerCase(); }
+  function xmlDesc(node, names) {
+    const wanted = new Set(names.map(x => x.toLowerCase()));
+    return Array.from(node.getElementsByTagName('*')).filter(x => wanted.has(xmlName(x)));
+  }
+  function xmlText(node, names) {
+    const found = xmlDesc(node, names).find(x => String(x.textContent || '').trim());
+    return found ? String(found.textContent).trim() : '';
+  }
+  function parseDatex2(xmlTextValue) {
+    const doc = new DOMParser().parseFromString(xmlTextValue, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('XML DATEX2 no válido');
+    const nodes = Array.from(doc.getElementsByTagName('*')).filter(node => ['pointcoordinates','pointbycoordinates','geolocation','geoposition'].includes(xmlName(node)) && xmlText(node,['latitude']) && xmlText(node,['longitude','longitud']));
+    const records=[];
+    for (const node of nodes) {
+      const lat=Number(xmlText(node,['latitude']).replace(',','.'));
+      const lon=Number(xmlText(node,['longitude','longitud']).replace(',','.'));
+      if (!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180) continue;
+      let context=node;
+      for(let i=0;i<5&&context.parentElement;i++) {
+        const parent=context.parentElement;
+        if(xmlText(parent,['chargingstationname','chargingpointname','pointname','name','operatorname'])) context=parent; else break;
+      }
+      const tags={
+        name:xmlText(context,['chargingstationname','chargingpointname','pointname','name']),
+        operator:xmlText(context,['operatorname','operator','suppliername']),
+        address:xmlText(context,['streetname','addressline','street']),
+        town:xmlText(context,['municipality','town','city']),
+        province:xmlText(context,['province','administrativearea']),
+        connector:xmlText(context,['connector','connectorstandard','plugtype']),
+        power:xmlText(context,['maxpower','poweroutput','ratedpower'])
+      };
+      records.push({position:{lat,lon},tags,source:'DGT'});
+    }
+    if(!records.length) throw new Error('No se reconocen coordenadas en DATEX2 DGT');
+    return records;
+  }
+  async function fetchTimeout(url, options={}, ms=22000) {
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),ms);
+    try { return await fetch(url,{...options,signal:controller.signal,cache:'no-store',credentials:'omit'}); }
+    catch(e) { if(e.name==='AbortError') throw new Error('tiempo de espera agotado'); throw e; }
+    finally { clearTimeout(timer); }
+  }
+  async function fetchDgt() {
+    const metaResponse=await fetchTimeout(DGT_RESOURCE_API,{headers:{'Accept':'application/json'}},16000);
+    if(!metaResponse.ok) throw new Error(`metadatos DGT HTTP ${metaResponse.status}`);
+    const meta=await metaResponse.json();
+    if(!meta.success||!meta.result) throw new Error('DGT no devuelve metadatos del recurso');
+    const rawUrl=meta.result.download_url||meta.result.url;
+    if(!rawUrl) throw new Error('DGT no publica URL de descarga');
+    const dataResponse=await fetchTimeout(new URL(rawUrl,'https://nap.dgt.es/').href,{headers:{'Accept':'application/xml,text/xml,*/*;q=0.8'}},26000);
+    if(!dataResponse.ok) throw new Error(`DATEX2 DGT HTTP ${dataResponse.status}`);
+    return parseDatex2(await dataResponse.text());
+  }
+  function mergeOfficialRecords(records) {
+    const merged=[];
+    for(const record of records) {
+      const found=merged.find(x=>distanceMeters(x.position,record.position)<=75);
+      if(!found) { merged.push({...record,tags:{...record.tags},sources:[record.source]}); continue; }
+      for(const [k,v] of Object.entries(record.tags||{})) if(!found.tags[k]&&v) found.tags[k]=v;
+      if(!found.sources.includes(record.source)) found.sources.push(record.source);
+      found.source=found.sources.join(' + ');
+    }
+    return merged;
+  }
+  async function loadOfficialCatalogs() {
+    if (catalogCache.records && Date.now() - catalogCache.fetchedAt < CATALOG_TTL) return catalogCache.records;
+    if (catalogCache.pending) return catalogCache.pending;
+    catalogCache.pending = (async () => {
+      const settled = await Promise.allSettled([fetchMiteco(), fetchDgt()]);
+      const records = [], sourceStatus = [];
+      if (settled[0].status === 'fulfilled') { records.push(...settled[0].value); sourceStatus.push(`MITECO ${settled[0].value.length}`); }
+      else { sourceStatus.push('MITECO no disponible'); console.warn('MITECO:', settled[0].reason); }
+      if (settled[1].status === 'fulfilled') { records.push(...settled[1].value); sourceStatus.push(`DGT ${settled[1].value.length}`); }
+      else { sourceStatus.push('DGT no disponible'); console.warn('DGT:', settled[1].reason); }
+      if (!records.length) throw new Error(sourceStatus.join(' · '));
+      catalogCache.records = mergeOfficialRecords(records);
+      catalogCache.fetchedAt = Date.now();
+      catalogCache.sourceStatus = sourceStatus;
+      return catalogCache.records;
+    })();
+    try { return await catalogCache.pending; }
+    finally { catalogCache.pending = null; }
+  }
+  function bearingDegrees(from,to) {
+    const rad=Math.PI/180, y=Math.sin((to.lon-from.lon)*rad)*Math.cos(to.lat*rad);
+    const x=Math.cos(from.lat*rad)*Math.sin(to.lat*rad)-Math.sin(from.lat*rad)*Math.cos(to.lat*rad)*Math.cos((to.lon-from.lon)*rad);
+    return (Math.atan2(y,x)*180/Math.PI+360)%360;
+  }
+  function isAhead(point, position) {
+    if(!Number.isFinite(state.heading)) return true;
+    const diff=Math.abs(((bearingDegrees(point,position)-state.heading+540)%360)-180);
+    return diff<=65;
+  }
+  function candidatesFrom(records, point) {
+    return records.map(record=>{
+      const distance=distanceMeters(point,record.position);
+      if(distance>RADIUS || distance<20 || !isAhead(point,record.position)) return null;
+      const tags=record.tags||{};
+      if(isUnavailable(tags)) return null;
+      return {tags,position:record.position,distance,source:record.source};
+    }).filter(Boolean).sort((a,b)=>a.distance-b.distance);
+  }
   async function fetchEndpoint(endpoint, query) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 22000);
+    const timeout = setTimeout(() => controller.abort(), 16000);
     try {
-      const response = await fetch(endpoint, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:`data=${encodeURIComponent(query)}`, signal:controller.signal, cache:'no-store' });
-      if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
-      return await response.json();
+      const response = await fetch(endpoint, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'}, body:`data=${encodeURIComponent(query)}`, signal:controller.signal, cache:'no-store', credentials:'omit', referrerPolicy:'strict-origin-when-cross-origin' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (!Array.isArray(data.elements) || data.remark) throw new Error(data.remark || 'respuesta Overpass no válida');
+      return data;
+    } catch (error) {
+      if (error.name === 'AbortError') throw new Error('tiempo de espera agotado');
+      throw error;
     } finally { clearTimeout(timeout); }
   }
   async function search(point) {
     const query = `[out:json][timeout:20];(node["amenity"="charging_station"](around:${RADIUS},${point.lat.toFixed(5)},${point.lon.toFixed(5)});way["amenity"="charging_station"](around:${RADIUS},${point.lat.toFixed(5)},${point.lon.toFixed(5)});relation["amenity"="charging_station"](around:${RADIUS},${point.lat.toFixed(5)},${point.lon.toFixed(5)}););out center tags;`;
-    let lastError;
-    for (const endpoint of ENDPOINTS) {
-      try { const data = await fetchEndpoint(endpoint, query); return Array.isArray(data.elements) ? data.elements : []; }
-      catch (error) { lastError = error; }
+    const failures=[];
+    for (let i=0; i<ENDPOINTS.length; i++) {
+      const endpoint=ENDPOINTS[i];
+      setStatus(`Buscando cargadores… servidor ${i+1}/${ENDPOINTS.length}`);
+      try { const data = await fetchEndpoint(endpoint, query); return data.elements; }
+      catch (error) { failures.push(`${new URL(endpoint).hostname}: ${error.message}`); }
     }
-    throw lastError || new Error('No hay servidores Overpass disponibles');
+    console.warn('Todos los servidores Overpass han fallado:', failures);
+    throw new Error('Los servidores gratuitos de OpenStreetMap no responden ahora mismo (502, saturación o tiempo de espera). Espera un minuto y vuelve a intentarlo.');
   }
   function setStatus(message) { const node=el('chargerSearchStatus'); if(node) node.textContent=message; }
   function showResult(candidate) {
     const tags=candidate.tags, pos=candidate.position;
     const name=tags.name || tags.operator || tags.network || 'Punto de recarga';
     const distance=candidate.distance >= 1000 ? `${(candidate.distance/1000).toFixed(1)} km` : `${Math.round(candidate.distance)} m`;
-    const connectors=connectorList(tags), power=powerOf(tags), capacity=Number(tags.capacity);
-    const address=[tags['addr:street'],tags['addr:housenumber'],tags['addr:city']].filter(Boolean).join(' ');
-    const details=[`${distance} en línea recta`, connectors.length ? connectors.join(' / ') : null, power ? `hasta ${Math.round(power)} kW` : null, Number.isFinite(capacity)&&capacity>0 ? `${capacity} plazas` : null, address || null, 'ocupación no publicada'].filter(Boolean).join(' · ');
+    const connectors=connectorList(tags), power=powerOf(tags) || Number(String(tags.power||'').replace(',','.')) || null, capacity=Number(tags.capacity);
+    const address=[tags.address || [tags['addr:street'],tags['addr:housenumber'],tags['addr:city']].filter(Boolean).join(' '),tags.town,tags.province].filter(Boolean).join(', ');
+    const connectorText=connectors.length ? connectors.join(' / ') : (tags.connector || null);
+    const details=[`${distance} en línea recta`, connectorText, power ? `hasta ${Math.round(power)} kW` : null, Number.isFinite(capacity)&&capacity>0 ? `${capacity} plazas` : null, address || null, `fuente: ${candidate.source||'OpenStreetMap'}`, 'disponibilidad no confirmada'].filter(Boolean).join(' · ');
     el('chargerResultName').textContent=name;
     el('chargerResultDetail').textContent=details;
     const coords=`${pos.lat},${pos.lon}`;
     el('chargerGoogleMaps').href=`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}&travelmode=driving`;
     el('chargerWaze').href=`https://waze.com/ul?ll=${encodeURIComponent(coords)}&navigate=yes`;
+    const reve=el('chargerReve'); if(reve) reve.href='https://www.mapareve.es/';
     el('chargerSearchResult').hidden=false;
   }
   function getCurrentPosition() {
@@ -88,16 +287,27 @@
       let point=state.point;
       try { point=await getCurrentPosition(); state.point=point; }
       catch (geoError) { if (!point) throw new Error(geoError.code===1 ? 'Permite el acceso a la ubicación para buscar cargadores.' : 'No se ha podido obtener una posición GPS válida.'); }
-      setStatus('Consultando puntos de recarga cercanos…');
-      const elements=await search(point);
-      const candidates=elements.map(item=>{
-        const tags=item.tags||{}, position=positionOf(item);
-        if(!position || isUnavailable(tags)) return null;
-        return {tags,position,distance:distanceMeters(point,position)};
-      }).filter(c=>c && c.distance<=RADIUS).sort((a,b)=>a.distance-b.distance);
-      if(!candidates.length) { setStatus('No se han encontrado puntos de recarga registrados en un radio de 20 km.'); return; }
+      let records=[]; let sourceStatus=[]; let candidates=[]; let sourceLabel='';
+      try {
+        setStatus('Consultando catálogos oficiales MITECO y DGT…');
+        records=await loadOfficialCatalogs();
+        sourceStatus=catalogCache.sourceStatus || [];
+        candidates=candidatesFrom(records,point);
+        sourceLabel=sourceStatus.filter(x=>!x.includes('no disponible')).join(' + ');
+        setStatus(`Catálogos oficiales: ${sourceStatus.join(' · ')}. ${records.length} ubicaciones consolidadas; buscando el más próximo…`);
+      } catch(catalogError) {
+        sourceStatus=[catalogError.message];
+        console.warn('Catálogos oficiales no disponibles:',catalogError);
+      }
+      if(!candidates.length){
+        setStatus(`Sin resultados oficiales cercanos (${sourceStatus.join(' · ')}). Consultando OpenStreetMap…`);
+        const elements=await search(point);
+        const osm=elements.map(item=>({position:positionOf(item),tags:item.tags||{},source:'OpenStreetMap'})).filter(item=>item.position);
+        candidates=candidatesFrom(osm,point); sourceLabel='OpenStreetMap';
+      }
+      if(!candidates.length){setStatus(`No se han encontrado cargadores por delante en un radio de 20 km. Fuentes: ${sourceStatus.join(' · ')} + OSM.`);return;}
       showResult(candidates[0]);
-      setStatus('Cargador más cercano encontrado. Elige Google Maps o Waze para iniciar la ruta.');
+      setStatus(`Punto más cercano encontrado en ${candidates[0].source||sourceLabel}. Datos estáticos: no confirman disponibilidad. Para comprobarla, abre REVE; la API requiere una clave autorizada.`);
     } catch(error) {
       console.warn('Búsqueda de cargadores:',error);
       setStatus(error.name==='AbortError' ? 'La consulta ha tardado demasiado. Inténtalo de nuevo.' : (error.message || 'No se ha podido completar la búsqueda. Comprueba GPS y conexión a internet.'));
@@ -125,6 +335,6 @@
     updateVoiceButton();
     el('settingsBtn')?.setAttribute('title','Configuración y funciones extra');
   }
-  window.EVCharger={updatePosition(point){state.point=point?{lat:point.lat,lon:point.lon}:null;},openSettings:settingsOpen,updateVoiceButton};
+  window.EVCharger={updatePosition(point,heading){state.point=point?{lat:point.lat,lon:point.lon}:null;state.heading=Number.isFinite(heading)?heading:null;},openSettings:settingsOpen,updateVoiceButton};
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true}); else init();
 })();

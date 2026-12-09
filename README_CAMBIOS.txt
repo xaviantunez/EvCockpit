@@ -1,4 +1,70 @@
-EV COCKPIT — V24 · BUSCADOR GRATUITO DE PUNTOS DE RECARGA
+EV COCKPIT — V27 · MITECO + DGT DATEX2 + REVE (consulta externa) + OSM
+
+CAMBIOS
+- El buscador manual consulta en paralelo el CSV público MITECO/RIPREE y el recurso DATEX2v3 publicado por el Punto de Acceso Nacional de la DGT.
+- La integración DGT obtiene primero los metadatos del recurso mediante la API CKAN del NAP, resuelve su URL de descarga y analiza el XML DATEX2.
+- Se consolidan registros de MITECO y DGT situados a 75 m o menos para reducir duplicados; se completan campos vacíos con los datos de la otra fuente.
+- Si ambos catálogos fallan o no hay resultados próximos, se consultan las cuatro instancias públicas de Overpass en secuencia.
+- Se mantiene el filtro de rumbo GPS ±65° y radio de 20 km, orden por distancia en línea recta y accesos Google Maps/Waze.
+- Se añade acceso al mapa oficial REVE desde el resultado para verificar disponibilidad y precios cuando estén publicados. La pantalla incluye enlaces para solicitar la clave de API y consultar su documentación.
+- Se diferencia expresamente catálogo estático de estado dinámico: ni MITECO ni el conjunto DATEX2 estático de la DGT confirman que un cargador esté libre.
+
+REVE: LIMITACIÓN IMPORTANTE
+- Mapa REVE dispone de una API externa oficial, documentada en https://www.mapareve.es/docs/api/external/v1 y solicita clave en https://www.mapareve.es/api-contacto.
+- La API requiere cabecera x-api-key y está limitada a 5 peticiones por hora. La clave y las condiciones de uso deben ser autorizadas por REVE. La API no se invoca desde V27: se evita gastar cuota o simular una comprobación sin credenciales.
+- Esta V27 NO llama a la API de REVE ni muestra estados libres/ocupados simulados: no se dispone de una clave autorizada para probarla y el límite de llamadas hace inadecuado probar endpoints a ciegas. El botón «Mapa REVE» abre el servicio oficial para verificar el punto.
+- La API externa está sujeta a sus condiciones; la documentación pública indica un uso no comercial y atribución a Red Eléctrica de España.
+
+LIMITACIONES / PRUEBA
+- No se ha podido probar la descarga desde Bluefy/Chrome en un dispositivo real. MITECO y NAP DGT pueden bloquear CORS desde GitHub Pages; si fallan, la app informa del error en consola y continúa con las fuentes disponibles/Overpass.
+- La estructura DATEX2 puede evolucionar; si el parser no reconoce coordenadas, la fuente DGT se considera fallida y no impide usar MITECO/OSM.
+- La frecuencia del conjunto DGT está publicada como 24 horas. El catálogo MITECO se actualiza con frecuencia irregular.
+- Los catálogos oficiales se mantienen en memoria durante 24 horas en la sesión para no volver a descargar los ficheros en cada búsqueda.
+- La distancia es en línea recta; el rumbo GPS puede incluir puntos en carreteras paralelas.
+
+FUENTES
+- MITECO CSV: https://energia.serviciosmin.gob.es/Ripree/ExportarInstalaciones/Export
+- Datos.gob.es MITECO: https://datos.gob.es/es/catalogo/e05068001-puntos-de-recarga-de-vehiculos-electricos
+- DGT NAP dataset: https://nap.dgt.es/es/dataset/puntos-de-recarga-electrica-para-vehiculos
+- DGT DATEX2 resource: https://nap.dgt.es/en/dataset/puntos-de-recarga-electrica-para-vehiculos/resource/55b71ea0-632f-4d25-986d-6ecad50a4b8f
+- REVE map: https://www.mapareve.es/
+- REVE API docs: https://www.mapareve.es/docs/api/external/v1
+- REVE API key request: https://www.mapareve.es/api-contacto
+- OpenStreetMap: https://www.openstreetmap.org/copyright
+
+VERSIÓN
+- V27. Service Worker cache: ev-cockpit-pwa-v27.
+
+EV COCKPIT — V26 · CATÁLOGO OFICIAL MITECO + RESPALDO OSM
+
+CAMBIOS
+- El buscador manual consulta primero el CSV público de instalaciones de recarga del MITECO (RIPREE).
+- Se intenta interpretar el CSV por nombres de columnas habituales para latitud/longitud y geometría; se normalizan acentos y separadores.
+- Si el servidor oficial falla, bloquea CORS, devuelve un formato no reconocido o no se pueden extraer coordenadas, se activa automáticamente el respaldo OpenStreetMap/Overpass de V25 (cuatro instancias).
+- La selección se filtra por rumbo GPS ±65 grados y un radio máximo de 20 km cuando existe rumbo válido; si no hay rumbo, se ordena por distancia.
+- El resultado indica la fuente de procedencia y mantiene explícito que la disponibilidad no está confirmada.
+- Se conserva el acceso a Google Maps y Waze, sin iniciar navegación programada dentro del cockpit.
+
+LIMITACIONES / PRUEBA
+- El catálogo MITECO es un inventario de ubicaciones y características; no equivale a disponibilidad en tiempo real.
+- REVE publica información dinámica para puntos públicos de 43 kW o más, pero no se ha integrado una API de REVE: la información pública consultada describe su visor y su sistema de intercambio, no una API abierta de consulta para esta PWA.
+- La DGT publica un conjunto DATEX2 de puntos de recarga con actualización indicada de 24 horas; se deja como posible segunda fase, porque requiere integrar y validar el XML DATEX2.
+- La URL CSV del MITECO se consulta desde el navegador. Si su servidor no permite CORS, la PWA mostrará el intento fallido en consola y usará Overpass automáticamente.
+- No se ha podido probar la descarga desde este entorno de desarrollo; hay que probarla en Bluefy/Chrome con conexión real.
+- Los catálogos oficiales se mantienen en memoria durante 24 horas en la sesión para no volver a descargar los ficheros en cada búsqueda.
+- La distancia es en línea recta; el rumbo GPS puede incluir puntos en carreteras paralelas.
+
+FUENTES
+- MITECO / RIPREE: https://energia.serviciosmin.gob.es/Ripree/ExportarInstalaciones/Export
+- Catálogo datos.gob.es: https://datos.gob.es/es/catalogo/e05068001-puntos-de-recarga-de-vehiculos-electricos
+- REVE: https://www.ree.es/es/transicion-ecologica/electrificacion/reve-puntos-de-recarga
+- DGT NAP: https://nap.dgt.es/es/dataset/puntos-de-recarga-electrica-para-vehiculos
+- OpenStreetMap: https://www.openstreetmap.org/copyright
+
+VERSIÓN
+- V26. Service Worker cache: ev-cockpit-pwa-v26.
+
+EV COCKPIT — V25 · RESILIENCIA DE BÚSQUEDA OVERPASS
 
 CAMBIOS
 - Se elimina la dependencia de TomTom y su clave API.
@@ -17,7 +83,7 @@ LIMITACIONES IMPORTANTES
 - Los servidores públicos Overpass son recursos compartidos; las consultas se limitan para evitar uso excesivo. Si no responden, se informa del error y se reintenta más adelante.
 
 VERSIÓN
-- V24. Service Worker cache: ev-cockpit-pwa-v23.
+- V25. Service Worker cache: ev-cockpit-pwa-v25.
 
 V24: panel del buscador de cargadores recolocado justo debajo del velocímetro y compactado para ocupar menos espacio.
 
@@ -28,3 +94,10 @@ V24:
 - El resultado ofrece enlaces de navegación a Google Maps y Waze.
 - Se elimina el panel automático de cargador debajo del velocímetro.
 - OSM/Overpass no informa de ocupación en tiempo real; la distancia es en línea recta.
+
+
+V25:
+- Corrige fallos HTTP 502/saturación ampliando el failover a cuatro instancias públicas globales de Overpass: Private.coffee, z.overpass-api.de, lz4.overpass-api.de y maps.mail.ru.
+- Cada instancia tiene un tiempo máximo de 16 segundos; un error HTTP, CORS, JSON inválido o timeout provoca el intento automático de la siguiente.
+- Muestra el progreso de servidor (1/4…4/4) y un mensaje comprensible si todas las instancias fallan.
+- Se mantiene búsqueda manual gratuita, sin clave API ni registro. Los servidores son comunitarios y no garantizan disponibilidad.

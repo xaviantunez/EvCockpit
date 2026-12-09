@@ -199,7 +199,7 @@
    </div>
  </section>
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
- <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V24">V24</span>
+ <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V27">V27</span>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
      <div class="settings-head"><h2 id="settingsTitle">Funciones extra</h2><button id="settingsClose" class="muted" type="button">Volver al cockpit</button></div>
@@ -215,7 +215,7 @@
      </div>
      <div class="settings-group">
        <h3>BUSCADOR DE CARGADORES</h3>
-       <p class="settings-help">Busca manualmente el punto de recarga más cercano a tu posición GPS, sin depender del sentido de marcha. Cuando aparezca el resultado podrás abrir la ruta en Google Maps o Waze.</p>
+       <p class="settings-help">Busca manualmente el punto de recarga más cercano situado por delante, usando tu posición y rumbo GPS. Consulta los catálogos oficiales MITECO y DGT (DATEX2), consolida duplicados y usa OpenStreetMap como respaldo. REVE permite comprobar la disponibilidad en su mapa oficial; la API directa requiere una clave autorizada.</p>
        <button id="chargerSearchBtn" type="button" style="width:100%;margin-top:10px;">⚡ Buscar cargador más cercano</button>
        <div id="chargerSearchStatus" class="settings-help" role="status" aria-live="polite" style="margin-top:10px;">La búsqueda se inicia únicamente cuando pulses el botón.</div>
        <div id="chargerSearchResult" hidden style="margin-top:12px;padding:12px;border:1px solid #245b4a;border-radius:10px;background:#10251f;">
@@ -224,9 +224,11 @@
          <div style="display:flex;gap:8px;margin-top:10px;">
            <a id="chargerGoogleMaps" href="#" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 6px;background:#087f55;color:white;border-radius:8px;text-decoration:none;font-size:12px;font-weight:800;">Google Maps</a>
            <a id="chargerWaze" href="#" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 6px;background:#1769aa;color:white;border-radius:8px;text-decoration:none;font-size:12px;font-weight:800;">Waze</a>
+           <a id="chargerReve" href="https://www.mapareve.es/" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 6px;background:#45556b;color:white;border-radius:8px;text-decoration:none;font-size:12px;font-weight:800;">Mapa REVE</a>
          </div>
        </div>
-       <p class="settings-help settings-warning">Fuente: OpenStreetMap (ODbL) mediante Overpass. No ofrece ocupación en tiempo real; no se puede garantizar que el cargador esté libre o funcionando. La distancia indicada es en línea recta.</p>
+       <p class="settings-help settings-warning">Fuentes: MITECO (CSV), DGT (DATEX2, actualización publicada cada 24 h) y respaldo OpenStreetMap/Overpass (ODbL). Los catálogos estáticos no confirman que el punto esté libre. REVE ofrece disponibilidad dinámica; esta versión abre su mapa oficial, pero no consume su API. La API requiere clave autorizada y tiene un límite de 5 consultas/hora. Distancia en línea recta; el rumbo GPS puede incluir vías paralelas.</p>
+       <p class="settings-help"><a href="https://www.mapareve.es/api-contacto" target="_blank" rel="noopener">Solicitar clave gratuita de API REVE</a> · <a href="https://www.mapareve.es/docs/api/external/v1" target="_blank" rel="noopener">Documentación de la API</a></p>
      </div>
    </div>
  </div>
