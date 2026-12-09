@@ -107,7 +107,7 @@
     .charger-open { flex:0 0 auto; padding:5px 7px; font-size:8px; background:#087f55; }
     .settings-overlay { position:fixed; inset:0; z-index:10000; display:none; align-items:center; justify-content:center; padding:18px; background:#000b; }
     .settings-overlay.visible { display:flex; }
-    .settings-panel { width:min(520px,100%); max-height:90dvh; overflow:auto; padding:18px; border:1px solid #38516b; border-radius:16px; background:#111b27; box-shadow:0 12px 40px #000b; }
+    .settings-panel { width:min(520px,100%); max-height:94dvh; overflow:auto; padding:18px; border:1px solid #38516b; border-radius:16px; background:#111b27; box-shadow:0 12px 40px #000b; }
     .settings-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
     .settings-head h2 { font-size:18px; color:#eaf3ff; }
     .settings-group { margin:13px 0; padding:12px; border:1px solid #293d52; border-radius:11px; }
@@ -139,9 +139,7 @@
  <span id="gpsStatus" style="font-size:11px; color:#FFAB40; font-weight:700;">Iniciando GPS...</span>
  <span id="roadName" class="road-name">Localizando vía...</span>
  <div class="btn-group">
- <button id="voiceBtn" onclick="toggleVoice()">🔊 Voz ON</button>
  <button id="settingsBtn" type="button" class="muted" aria-label="Configuración">⚙</button>
- <button onclick="resetTrip()" style="background:#334155;">Reset</button>
  </div>
  </div>
 
@@ -156,10 +154,6 @@
  <div id="speedNum" class="speed-num">—</div>
  <div style="color:#8FA3BF; font-weight:700; font-size:13px;">km/h</div>
  <div id="speedWarning" class="speed-warning" role="status"></div>
-  <section id="chargerStrip" class="charger-strip" aria-live="polite" aria-label="Punto de recarga en dirección de marcha">
-   <div class="charger-main"><div class="charger-title" id="chargerTitle">⚡ PUNTO DE RECARGA POR DELANTE</div><div class="charger-detail" id="chargerDetail">Buscando puntos de recarga…</div><div class="charger-source">Datos © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · ODbL · Overpass API</div></div>
-   <button id="chargerOpen" class="charger-open" type="button" hidden>Mapa</button>
- </section>
  
  </div>
 
@@ -205,24 +199,35 @@
    </div>
  </section>
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
- <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V23">V23</span>
+ <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V24">V24</span>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
-     <div class="settings-head"><h2 id="settingsTitle">Configuración del cockpit</h2><button id="settingsClose" class="muted" type="button">Cerrar</button></div>
+     <div class="settings-head"><h2 id="settingsTitle">Funciones extra</h2><button id="settingsClose" class="muted" type="button">Volver al cockpit</button></div>
+     <div class="settings-group">
+       <h3>CONTADORES DEL VIAJE</h3>
+       <p class="settings-help">Pon a cero la distancia, el tiempo y la velocidad media del viaje actual.</p>
+       <button id="settingsResetTrip" type="button" style="background:#334155;width:100%;margin-top:10px;">↺ Resetear contadores</button>
+     </div>
+     <div class="settings-group">
+       <h3>ALERTAS DE VOZ</h3>
+       <p class="settings-help">Activa o desactiva los avisos hablados de velocidad y señales.</p>
+       <button id="settingsVoiceBtn" type="button" style="width:100%;margin-top:10px;">🔊 Alertas de voz activadas</button>
+     </div>
      <div class="settings-group">
        <h3>BUSCADOR DE CARGADORES</h3>
-       <label class="settings-option"><input type="radio" name="chargerMode" value="always"><span><b>Buscar siempre</b><br>Localiza puntos de recarga por delante mientras circulas.</span></label>
-       <label class="settings-option"><input type="radio" name="chargerMode" value="low"><span><b>Buscar cuando la batería sea inferior a un porcentaje</b><br>La búsqueda se activa al disponer de un SOC válido.</span></label>
-       <label class="settings-option"><input type="radio" name="chargerMode" value="off"><span><b>No mostrar</b><br>Desactiva el buscador y oculta el indicador.</span></label>
-       <div class="settings-threshold"><label for="chargerThreshold">Umbral de batería</label><input id="chargerThreshold" type="range" min="10" max="60" step="5" value="20"><b id="chargerThresholdValue">20%</b></div>
-       <p class="settings-help">La búsqueda utiliza OpenStreetMap y servidores públicos de Overpass, sin clave API ni suscripción. Necesita GPS y un sentido de marcha fiable. Muestra ubicación, conectores y potencia cuando están registrados. Las consultas se espacian para respetar los recursos compartidos.</p>
+       <p class="settings-help">Busca manualmente el punto de recarga más cercano a tu posición GPS, sin depender del sentido de marcha. Cuando aparezca el resultado podrás abrir la ruta en Google Maps o Waze.</p>
+       <button id="chargerSearchBtn" type="button" style="width:100%;margin-top:10px;">⚡ Buscar cargador más cercano</button>
+       <div id="chargerSearchStatus" class="settings-help" role="status" aria-live="polite" style="margin-top:10px;">La búsqueda se inicia únicamente cuando pulses el botón.</div>
+       <div id="chargerSearchResult" hidden style="margin-top:12px;padding:12px;border:1px solid #245b4a;border-radius:10px;background:#10251f;">
+         <div id="chargerResultName" style="font-weight:900;color:#53e6a1;font-size:14px;"></div>
+         <div id="chargerResultDetail" class="settings-help"></div>
+         <div style="display:flex;gap:8px;margin-top:10px;">
+           <a id="chargerGoogleMaps" href="#" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 6px;background:#087f55;color:white;border-radius:8px;text-decoration:none;font-size:12px;font-weight:800;">Google Maps</a>
+           <a id="chargerWaze" href="#" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 6px;background:#1769aa;color:white;border-radius:8px;text-decoration:none;font-size:12px;font-weight:800;">Waze</a>
+         </div>
+       </div>
+       <p class="settings-help settings-warning">Fuente: OpenStreetMap (ODbL) mediante Overpass. No ofrece ocupación en tiempo real; no se puede garantizar que el cargador esté libre o funcionando. La distancia indicada es en línea recta.</p>
      </div>
-     <div class="settings-group">
-       <h3>FUENTE Y DISPONIBILIDAD</h3>
-       <p class="settings-help">Los datos proceden de OpenStreetMap (ODbL), consultados mediante Overpass. Es una base de datos colaborativa de ubicaciones; no proporciona ocupación en tiempo real. Por tanto, el cockpit no puede garantizar que el cargador esté libre ni que funcione al llegar.</p>
-       <p class="settings-help">La distancia mostrada es en línea recta, no la distancia por carretera. Comprueba el estado con el operador antes de desviarte.</p>
-     </div>
-     <div class="settings-actions"><button id="settingsSave" type="button">Guardar</button></div>
    </div>
  </div>
  <div id="updateBanner" class="update-banner" role="status" aria-live="polite">

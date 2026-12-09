@@ -4,7 +4,7 @@ let lastPos = null;
 let currentHeading = null;
 let currentSpeedKmh = 0;
 let currentLimit = null;
-let voiceEnabled = true;
+let voiceEnabled = localStorage.getItem('ev_voice_enabled') !== 'false';
 
 let latestFix = null;
 let headingFix = null;
@@ -114,10 +114,14 @@ function speak(text) {
 
 function toggleVoice() {
   voiceEnabled = !voiceEnabled;
-  const btn = document.getElementById('voiceBtn');
-  btn.textContent = voiceEnabled ? '🔊 Voz ON' : '🔇 Voz OFF';
-  btn.classList.toggle('muted', !voiceEnabled);
+  localStorage.setItem('ev_voice_enabled', String(voiceEnabled));
+  if (window.EVCharger && typeof window.EVCharger.updateVoiceButton === 'function') window.EVCharger.updateVoiceButton();
   if (voiceEnabled) speak('Avisos por voz activados');
+  else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
+function syncVoicePreference() {
+  if (window.EVCharger && typeof window.EVCharger.updateVoiceButton === 'function') window.EVCharger.updateVoiceButton();
 }
 
 setInterval(() => {
