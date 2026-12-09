@@ -12,8 +12,9 @@
   ];
   const RADIUS = 20000;
   const MITECO_CSV = 'https://energia.serviciosmin.gob.es/Ripree/ExportarInstalaciones/Export';
-  const DGT_RESOURCE_ID = '55b71ea0-632f-4d25-986d-6ecad50a4b8f';
-  const DGT_RESOURCE_API = `https://nap.dgt.es/api/3/action/resource_show?id=${DGT_RESOURCE_ID}`;
+  // Descarga directa del recurso DATEX2 publicado por el Punto de Acceso Nacional.
+  // Evita depender de una llamada adicional a la API CKAN de metadatos.
+  const DGT_DATEX_URL = 'https://nap.dgt.es/datex2/v3/miterd/EnergyInfrastructureTablePublication/electrolineras.xml';
   const state = { point: null, heading: null, pending: false };
   const catalogCache = { records: null, fetchedAt: 0, pending: null };
   const CATALOG_TTL = 24 * 60 * 60 * 1000;
@@ -111,12 +112,24 @@
     if(!records.length) throw new Error('No se han podido reconocer coordenadas en el CSV del MITECO');
     return records;
   }
+  function decodeCsvBuffer(buffer) {
+    const bytes = new Uint8Array(buffer);
+    // RIPREE publica el CSV en UTF-16LE (normalmente con BOM); admitir también UTF-8.
+    if ((bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) ||
+        (bytes.length >= 4 && bytes[1] === 0x00 && bytes[3] === 0x00)) {
+      return new TextDecoder('utf-16le').decode(buffer).replace(/^\uFEFF/, '');
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+      return new TextDecoder('utf-16be').decode(buffer).replace(/^\uFEFF/, '');
+    }
+    return new TextDecoder('utf-8').decode(buffer).replace(/^\uFEFF/, '');
+  }
   async function fetchMiteco() {
-    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),30000);
     try {
       const response=await fetch(MITECO_CSV,{method:'GET',headers:{'Accept':'text/csv,application/octet-stream;q=0.9,*/*;q=0.8'},signal:controller.signal,cache:'no-store',credentials:'omit',mode:'cors'});
       if(!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text=await response.text();
+      const text=decodeCsvBuffer(await response.arrayBuffer());
       if(!text || /<html|<!doctype/i.test(text.slice(0,500))) throw new Error('La descarga oficial no ha devuelto un CSV');
       return officialRecords(text);
     } catch(error) {
@@ -133,32 +146,70 @@
     const found = xmlDesc(node, names).find(x => String(x.textContent || '').trim());
     return found ? String(found.textContent).trim() : '';
   }
+  function nodeValue(node) {
+    if (!node) return '';
+    // DATEX2 puede envolver el texto en descriptor/value o values/value.
+    const values = Array.from(node.getElementsByTagName('*'))
+      .filter(x => ['value','descriptor','text'].includes(xmlName(x)))
+      .map(x => String(x.textContent || '').trim()).filter(Boolean);
+    if (values.length) return values[0];
+    return String(node.textContent || '').trim();
+  }
+  function directOrDescendant(node, names) {
+    const wanted = new Set(names.map(x => x.toLowerCase()));
+    const all = [node, ...Array.from(node.getElementsByTagName('*'))];
+    return all.find(x => wanted.has(xmlName(x))) || null;
+  }
   function parseDatex2(xmlTextValue) {
     const doc = new DOMParser().parseFromString(xmlTextValue, 'application/xml');
     if (doc.querySelector('parsererror')) throw new Error('XML DATEX2 no válido');
-    const nodes = Array.from(doc.getElementsByTagName('*')).filter(node => ['pointcoordinates','pointbycoordinates','geolocation','geoposition'].includes(xmlName(node)) && xmlText(node,['latitude']) && xmlText(node,['longitude','longitud']));
+    const sites = Array.from(doc.getElementsByTagName('*')).filter(node => xmlName(node) === 'energyinfrastructuresite');
     const records=[];
-    for (const node of nodes) {
-      const lat=Number(xmlText(node,['latitude']).replace(',','.'));
-      const lon=Number(xmlText(node,['longitude','longitud']).replace(',','.'));
-      if (!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180) continue;
-      let context=node;
-      for(let i=0;i<5&&context.parentElement;i++) {
-        const parent=context.parentElement;
-        if(xmlText(parent,['chargingstationname','chargingpointname','pointname','name','operatorname'])) context=parent; else break;
+    // DATEX II EnergyInfrastructureTablePublication: Table > Site > Station > RefillPoint.
+    // La coordenada normalmente se encuentra en Site.siteLocation.pointByCoordinates.pointCoordinates.
+    for (const site of sites) {
+      const coordinateNodes = Array.from(site.getElementsByTagName('*')).filter(node => xmlName(node) === 'pointcoordinates');
+      let position = null;
+      for (const coord of coordinateNodes) {
+        const latNode = directOrDescendant(coord, ['latitude']);
+        const lonNode = directOrDescendant(coord, ['longitude']);
+        const lat = Number(nodeValue(latNode).replace(',', '.'));
+        const lon = Number(nodeValue(lonNode).replace(',', '.'));
+        if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat)<=90 && Math.abs(lon)<=180) { position={lat,lon}; break; }
       }
-      const tags={
-        name:xmlText(context,['chargingstationname','chargingpointname','pointname','name']),
-        operator:xmlText(context,['operatorname','operator','suppliername']),
-        address:xmlText(context,['streetname','addressline','street']),
-        town:xmlText(context,['municipality','town','city']),
-        province:xmlText(context,['province','administrativearea']),
-        connector:xmlText(context,['connector','connectorstandard','plugtype']),
-        power:xmlText(context,['maxpower','poweroutput','ratedpower'])
+      // Algunas publicaciones colocan pointCoordinates directamente dentro del sitio.
+      if (!position) continue;
+      const siteName = directOrDescendant(site, ['name']);
+      const operatorNode = directOrDescendant(site, ['operator']);
+      const addressNode = directOrDescendant(site, ['detailedaddressinformation','addressline']);
+      const cityNode = directOrDescendant(site, ['city','municipality']);
+      const provinceNode = directOrDescendant(site, ['province']);
+      const powerNodes = Array.from(site.getElementsByTagName('*')).filter(x => ['maxpoweratsocket','maximumcapacity','ratedpower','maxpower'].includes(xmlName(x)));
+      let maxPower = null;
+      for (const n of powerNodes) {
+        const value = Number(nodeValue(n).replace(',', '.'));
+        if (Number.isFinite(value) && value > 0) { maxPower = value > 1000 ? value/1000 : value; break; }
+      }
+      const tags = {
+        name: nodeValue(siteName), operator: nodeValue(operatorNode),
+        address: nodeValue(addressNode), town: nodeValue(cityNode),
+        province: nodeValue(provinceNode), power: maxPower ? String(maxPower) : ''
       };
-      records.push({position:{lat,lon},tags,source:'DGT'});
+      records.push({position,tags,source:'DGT DATEX2'});
     }
-    if(!records.length) throw new Error('No se reconocen coordenadas en DATEX2 DGT');
+    // Fallback tolerante para ficheros DATEX2 que no incluyan el wrapper Site esperado.
+    if (!records.length) {
+      const coords = Array.from(doc.getElementsByTagName('*')).filter(node => xmlName(node)==='pointcoordinates');
+      for (const coord of coords) {
+        const lat=Number(nodeValue(directOrDescendant(coord,['latitude'])).replace(',','.'));
+        const lon=Number(nodeValue(directOrDescendant(coord,['longitude'])).replace(',','.'));
+        if (!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180) continue;
+        let parent=coord;
+        for(let i=0;i<8&&parent.parentElement;i++) { parent=parent.parentElement; if(xmlName(parent)==='energyinfrastructuresite') break; }
+        records.push({position:{lat,lon},tags:{name:nodeValue(directOrDescendant(parent,['name']))},source:'DGT DATEX2'});
+      }
+    }
+    if(!records.length) throw new Error('DATEX2 descargado, pero no se han reconocido emplazamientos con coordenadas');
     return records;
   }
   async function fetchTimeout(url, options={}, ms=22000) {
@@ -168,15 +219,11 @@
     finally { clearTimeout(timer); }
   }
   async function fetchDgt() {
-    const metaResponse=await fetchTimeout(DGT_RESOURCE_API,{headers:{'Accept':'application/json'}},16000);
-    if(!metaResponse.ok) throw new Error(`metadatos DGT HTTP ${metaResponse.status}`);
-    const meta=await metaResponse.json();
-    if(!meta.success||!meta.result) throw new Error('DGT no devuelve metadatos del recurso');
-    const rawUrl=meta.result.download_url||meta.result.url;
-    if(!rawUrl) throw new Error('DGT no publica URL de descarga');
-    const dataResponse=await fetchTimeout(new URL(rawUrl,'https://nap.dgt.es/').href,{headers:{'Accept':'application/xml,text/xml,*/*;q=0.8'}},26000);
-    if(!dataResponse.ok) throw new Error(`DATEX2 DGT HTTP ${dataResponse.status}`);
-    return parseDatex2(await dataResponse.text());
+    const response=await fetchTimeout(DGT_DATEX_URL,{headers:{'Accept':'application/xml,text/xml,*/*;q=0.8'}},45000);
+    if(!response.ok) throw new Error(`DATEX2 DGT HTTP ${response.status}`);
+    const xml=await response.text();
+    if(!xml || /<html|<!doctype/i.test(xml.slice(0,500))) throw new Error('DGT no ha devuelto el XML DATEX2');
+    return parseDatex2(xml);
   }
   function mergeOfficialRecords(records) {
     const merged=[];
@@ -199,10 +246,11 @@
       else { sourceStatus.push('MITECO no disponible'); console.warn('MITECO:', settled[0].reason); }
       if (settled[1].status === 'fulfilled') { records.push(...settled[1].value); sourceStatus.push(`DGT ${settled[1].value.length}`); }
       else { sourceStatus.push('DGT no disponible'); console.warn('DGT:', settled[1].reason); }
-      if (!records.length) throw new Error(sourceStatus.join(' · '));
+      if (!records.length) { catalogCache.lastError = sourceStatus.join(' · '); throw new Error(catalogCache.lastError); }
       catalogCache.records = mergeOfficialRecords(records);
       catalogCache.fetchedAt = Date.now();
       catalogCache.sourceStatus = sourceStatus;
+      catalogCache.lastError = '';
       return catalogCache.records;
     })();
     try { return await catalogCache.pending; }
@@ -251,7 +299,7 @@
       catch (error) { failures.push(`${new URL(endpoint).hostname}: ${error.message}`); }
     }
     console.warn('Todos los servidores Overpass han fallado:', failures);
-    throw new Error('Los servidores gratuitos de OpenStreetMap no responden ahora mismo (502, saturación o tiempo de espera). Espera un minuto y vuelve a intentarlo.');
+    throw new Error(`No se han podido consultar las fuentes de cargadores. Catálogos oficiales: ${catalogCache.lastError || 'sin datos utilizables'}. OpenStreetMap: los cuatro servidores han fallado (${failures.map(x=>x.split(':')[1]?.trim()||x).join(' / ')}).`);
   }
   function setStatus(message) { const node=el('chargerSearchStatus'); if(node) node.textContent=message; }
   function showResult(candidate) {
@@ -300,7 +348,7 @@
         console.warn('Catálogos oficiales no disponibles:',catalogError);
       }
       if(!candidates.length){
-        setStatus(`Sin resultados oficiales cercanos (${sourceStatus.join(' · ')}). Consultando OpenStreetMap…`);
+        setStatus(`Catálogo oficial: ${records.length ? records.length+' registros recibidos, sin cargadores que cumplan distancia y dirección' : sourceStatus.join(' · ')}. Consultando OpenStreetMap…`);
         const elements=await search(point);
         const osm=elements.map(item=>({position:positionOf(item),tags:item.tags||{},source:'OpenStreetMap'})).filter(item=>item.position);
         candidates=candidatesFrom(osm,point); sourceLabel='OpenStreetMap';

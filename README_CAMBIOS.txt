@@ -1,23 +1,26 @@
-EV COCKPIT — V27 · MITECO + DGT DATEX2 + REVE (consulta externa) + OSM
+EV COCKPIT — V28 · MITECO + DGT DATEX2 directo + OSM + OSM
 
 CAMBIOS
 - El buscador manual consulta en paralelo el CSV público MITECO/RIPREE y el recurso DATEX2v3 publicado por el Punto de Acceso Nacional de la DGT.
-- La integración DGT obtiene primero los metadatos del recurso mediante la API CKAN del NAP, resuelve su URL de descarga y analiza el XML DATEX2.
+- La integración DGT descarga directamente el fichero DATEX2 público electrolineras.xml del Punto de Acceso Nacional, evitando la consulta intermedia de metadatos CKAN.
 - Se consolidan registros de MITECO y DGT situados a 75 m o menos para reducir duplicados; se completan campos vacíos con los datos de la otra fuente.
-- Si ambos catálogos fallan o no hay resultados próximos, se consultan las cuatro instancias públicas de Overpass en secuencia.
+- El CSV MITECO se decodifica correctamente en UTF-16LE (con detección de BOM) y admite UTF-8/UTF-16BE como alternativa.
+- El analizador DATEX2 se adapta a la jerarquía EnergyInfrastructureTablePublication: emplazamiento, coordenadas y atributos asociados.
+- Si ambos catálogos fallan o no hay resultados por delante dentro del radio, se consultan las cuatro instancias públicas de Overpass en secuencia.
 - Se mantiene el filtro de rumbo GPS ±65° y radio de 20 km, orden por distancia en línea recta y accesos Google Maps/Waze.
 - Se añade acceso al mapa oficial REVE desde el resultado para verificar disponibilidad y precios cuando estén publicados. La pantalla incluye enlaces para solicitar la clave de API y consultar su documentación.
 - Se diferencia expresamente catálogo estático de estado dinámico: ni MITECO ni el conjunto DATEX2 estático de la DGT confirman que un cargador esté libre.
 
 REVE: LIMITACIÓN IMPORTANTE
 - Mapa REVE dispone de una API externa oficial, documentada en https://www.mapareve.es/docs/api/external/v1 y solicita clave en https://www.mapareve.es/api-contacto.
-- La API requiere cabecera x-api-key y está limitada a 5 peticiones por hora. La clave y las condiciones de uso deben ser autorizadas por REVE. La API no se invoca desde V27: se evita gastar cuota o simular una comprobación sin credenciales.
-- Esta V27 NO llama a la API de REVE ni muestra estados libres/ocupados simulados: no se dispone de una clave autorizada para probarla y el límite de llamadas hace inadecuado probar endpoints a ciegas. El botón «Mapa REVE» abre el servicio oficial para verificar el punto.
+- La API requiere cabecera x-api-key y está limitada a 5 peticiones por hora. La clave y las condiciones de uso deben ser autorizadas por REVE. La API no se invoca desde V28: se evita gastar cuota o simular una comprobación sin credenciales.
+- Esta V28 NO llama a la API de REVE ni muestra estados libres/ocupados simulados: no se dispone de una clave autorizada para probarla y el límite de llamadas hace inadecuado probar endpoints a ciegas. El botón «Mapa REVE» abre el servicio oficial para verificar el punto.
 - La API externa está sujeta a sus condiciones; la documentación pública indica un uso no comercial y atribución a Red Eléctrica de España.
 
 LIMITACIONES / PRUEBA
 - No se ha podido probar la descarga desde Bluefy/Chrome en un dispositivo real. MITECO y NAP DGT pueden bloquear CORS desde GitHub Pages; si fallan, la app informa del error en consola y continúa con las fuentes disponibles/Overpass.
 - La estructura DATEX2 puede evolucionar; si el parser no reconoce coordenadas, la fuente DGT se considera fallida y no impide usar MITECO/OSM.
+- Si fallan todos los servicios, el mensaje final muestra también los errores detectados en los catálogos oficiales y los errores HTTP/timeout de Overpass; no se atribuye automáticamente todo a un HTTP 502.
 - La frecuencia del conjunto DGT está publicada como 24 horas. El catálogo MITECO se actualiza con frecuencia irregular.
 - Los catálogos oficiales se mantienen en memoria durante 24 horas en la sesión para no volver a descargar los ficheros en cada búsqueda.
 - La distancia es en línea recta; el rumbo GPS puede incluir puntos en carreteras paralelas.
@@ -33,6 +36,7 @@ FUENTES
 - OpenStreetMap: https://www.openstreetmap.org/copyright
 
 VERSIÓN
+- V28: corrección de codificación CSV MITECO, descarga directa DGT DATEX2, parser de jerarquía EnergyInfrastructure y diagnóstico de fallos por fuente.
 - V27. Service Worker cache: ev-cockpit-pwa-v27.
 
 EV COCKPIT — V26 · CATÁLOGO OFICIAL MITECO + RESPALDO OSM
@@ -62,6 +66,7 @@ FUENTES
 - OpenStreetMap: https://www.openstreetmap.org/copyright
 
 VERSIÓN
+- V28: corrección de codificación CSV MITECO, descarga directa DGT DATEX2, parser de jerarquía EnergyInfrastructure y diagnóstico de fallos por fuente.
 - V26. Service Worker cache: ev-cockpit-pwa-v26.
 
 EV COCKPIT — V25 · RESILIENCIA DE BÚSQUEDA OVERPASS
@@ -83,6 +88,7 @@ LIMITACIONES IMPORTANTES
 - Los servidores públicos Overpass son recursos compartidos; las consultas se limitan para evitar uso excesivo. Si no responden, se informa del error y se reintenta más adelante.
 
 VERSIÓN
+- V28: corrección de codificación CSV MITECO, descarga directa DGT DATEX2, parser de jerarquía EnergyInfrastructure y diagnóstico de fallos por fuente.
 - V25. Service Worker cache: ev-cockpit-pwa-v25.
 
 V24: panel del buscador de cargadores recolocado justo debajo del velocímetro y compactado para ocupar menos espacio.
