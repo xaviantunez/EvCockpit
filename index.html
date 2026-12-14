@@ -199,7 +199,7 @@
    </div>
  </section>
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
- <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V28">V28</span>
+ <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V29">V29</span>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
      <div class="settings-head"><h2 id="settingsTitle">Funciones extra</h2><button id="settingsClose" class="muted" type="button">Volver al cockpit</button></div>
@@ -212,6 +212,19 @@
        <h3>ALERTAS DE VOZ</h3>
        <p class="settings-help">Activa o desactiva los avisos hablados de velocidad y señales.</p>
        <button id="settingsVoiceBtn" type="button" style="width:100%;margin-top:10px;">🔊 Alertas de voz activadas</button>
+     </div>
+     <div class="settings-group">
+       <h3>REGISTRO OBD EN GOOGLE SHEETS</h3>
+       <label class="settings-option"><input id="sheetsLogEnabled" type="checkbox"> Activar registro automático (solo con OBD conectado)</label>
+       <label class="settings-help" for="sheetsEndpoint">URL de implementación de Google Apps Script</label>
+       <input id="sheetsEndpoint" class="settings-input" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="url">
+       <label class="settings-help" for="sheetsToken">Clave compartida del registro</label>
+       <input id="sheetsToken" class="settings-input" type="password" placeholder="Clave configurada en Apps Script" autocomplete="new-password">
+       <label class="settings-help" for="sheetsInterval">Frecuencia de captura</label>
+       <select id="sheetsInterval" class="settings-input"><option value="1">Cada 1 segundo</option><option value="5" selected>Cada 5 segundos</option><option value="10">Cada 10 segundos</option><option value="30">Cada 30 segundos</option><option value="60">Cada 60 segundos</option></select>
+       <div style="display:flex;gap:8px;margin-top:10px"><button id="sheetsSaveBtn" type="button" style="flex:1">Guardar ajustes</button><button id="sheetsFlushBtn" type="button" class="muted" style="flex:1">Enviar pendientes</button></div>
+       <div id="sheetsLogStatus" class="settings-help" role="status" aria-live="polite">Registro inactivo.</div>
+       <p class="settings-help settings-warning">Se guardan únicamente respuestas positivas de los DIDs OBD consultados (datos RAW sin convertir, porque sus escalas aún no están validadas). Si se pierde BLE se detiene la captura. Sin Internet, las muestras válidas quedan en cola local y conservan la hora original; se reintentan al recuperar conexión. No se usa GPS para rellenar huecos.</p>
      </div>
      <div class="settings-group">
        <h3>BUSCADOR DE CARGADORES</h3>
@@ -239,6 +252,7 @@
  <script src="road-data.js"></script>
  <script src="app.js"></script>
  <script src="obd.js"></script>
+ <script src="sheets-logger.js"></script>
  <script src="charger.js"></script>
  <script>
     // Android: solicitar modo inmersivo en la primera interacción del usuario.

@@ -251,7 +251,9 @@
       const current = await writeCommand(DID.current);
       showRaw('current', extractDid(current, 'F229'));
       state.lastRead = Date.now();
-      const received = [state.raw.soc, state.raw.voltage, state.raw.current].filter(Boolean).length;
+      const validDids = ['soc','voltage','current'].filter(key => Array.isArray(state.raw[key]) && state.raw[key].length > 0);
+      const received = validDids.length;
+      if (window.EVCockpitSheets && received > 0) window.EVCockpitSheets.onSample({ valid: true, timestamp: state.lastRead, validDids, socRaw: state.raw.soc?.join(' ') || '', voltageRaw: state.raw.voltage?.join(' ') || '', currentRaw: state.raw.current?.join(' ') || '', raw: state.raw });
       setText('obdUpdated', `${received}/3 DIDs recibidos · escalas pendientes`);
       // No convertir los bytes a unidades hasta disponer de una captura validada del S05.
       setText('obdSoc', 'Pendiente escala');
@@ -286,6 +288,7 @@
       state.rx.addEventListener('characteristicvaluechanged', onNotification);
       state.connected = true;
       state.connecting = false;
+      if (window.EVCockpitSheets) window.EVCockpitSheets.beginSession({ vehicle: profile().label, adapter: adapterProfile().label });
       renderStatus(`Conectado: ${device.name || 'Vgate BLE'}`, true);
       addLog(`BLE conectado · servicio ${state.service.uuid} · RX ${state.rx.uuid} · TX ${state.tx.uuid}`);
       await initializeAdapter();
@@ -316,7 +319,9 @@
 
   async function cleanup(disconnectGatt = true) {
     clearInterval(state.timer); state.timer = null;
+    const wasConnected = state.connected;
     state.connected = false; state.connecting = false; state.busy = false;
+    if (wasConnected && window.EVCockpitSheets) window.EVCockpitSheets.endSession('OBD desconectado');
     if (state.pending) { clearTimeout(state.pending.timeout); state.pending.resolve('(conexión interrumpida)'); state.pending = null; }
     if (state.rx) { try { state.rx.removeEventListener('characteristicvaluechanged', onNotification); } catch (_) {} }
     const device = state.device;
