@@ -43,13 +43,15 @@
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const storedProfile = localStorage.getItem('evcockpit_vehicle_profile');
+  const STORED_DEVICE_KEY = 'evcockpit_obd_ble_device_id';
   const state = {
     device: null, server: null, service: null, tx: null, rx: null,
     connected: false, connecting: false, busy: false, timer: null, pending: null,
     rxText: '', log: [], lastRead: null, profileId: VEHICLES[storedProfile] ? storedProfile : 'deepal-s05-pro',
     adapterProfileId: 'vgate-icar-pro-2s',
     adapter: { elm: '—', protocol: '—', protocolNumber: '—', canStatus: 'No comprobado' },
-    raw: { soc: null, voltage: null, current: null }
+    raw: { soc: null, voltage: null, current: null },
+    responseStats: { positive: 0, negative: 0, noResponse: 0 }
   };
 
   const el = id => document.getElementById(id);
@@ -145,6 +147,11 @@
     else await state.tx.writeValue(payload);
     const response = await responsePromise;
     addLog(`> ${command}  |  ${response.replace(/\s+/g, ' ').slice(0, 220)}`);
+    const normalized = response.toUpperCase();
+    const compactHex = normalized.replace(/[^0-9A-F]/g, '');
+    if (/\bNO DATA\b|\bSTOPPED\b|SEARCHING|SIN RESPUESTA|TIMEOUT|CONEXIÓN INTERRUMPIDA/.test(normalized)) state.responseStats.noResponse++;
+    else if (/7F[0-9A-F]{4}/.test(compactHex)) state.responseStats.negative++;
+    else if (/62[0-9A-F]{4}/.test(compactHex)) state.responseStats.positive++;
     return response;
   }
 
@@ -208,6 +215,30 @@
     addLog('Perfil Deepal: cabecera 7A1 preparada; DIDs F22F/F228/F229 pendientes de validar en unidades/escalas.');
   }
 
+  function clearDiagnosticLog(announce = true) {
+    state.log = [];
+    state.raw = { soc: null, voltage: null, current: null };
+    state.responseStats = { positive: 0, negative: 0, noResponse: 0 };
+    state.adapter.canStatus = 'No comprobado';
+    setText('obdLog', '');
+    setText('obdRawSoc', 'PID F22F · sin lectura');
+    setText('obdRawVoltage', 'F228 · tensión raw: —');
+    setText('obdRawCurrent', 'F229 · corriente raw: —');
+    setText('obdUpdated', 'Diagnóstico nuevo · esperando resultados');
+    updateTestPanel();
+    if (announce) addLog('V32: registro anterior borrado; comienza un diagnóstico nuevo.');
+  }
+
+  function summarizeCanResponses() {
+    const s = state.responseStats;
+    if (s.positive > 0) state.adapter.canStatus = `Respuesta ECU positiva (${s.positive})`;
+    else if (s.negative > 0) state.adapter.canStatus = `ECU respondió con rechazo UDS (${s.negative})`;
+    else if (s.noResponse > 0) state.adapter.canStatus = `Sin respuesta ECU (${s.noResponse} consultas)`;
+    else state.adapter.canStatus = 'Sin solicitudes CAN registradas';
+    updateTestPanel();
+    addLog(`Resumen CAN: respuestas positivas=${s.positive}; negativas=${s.negative}; sin respuesta/timeout=${s.noResponse}.`);
+  }
+
   async function runAdapterDiagnostics() {
     if (!state.connected || state.busy) return;
     state.busy = true;
@@ -259,6 +290,7 @@
       setText('obdSoc', 'Pendiente escala');
       setText('obdInstant', 'Pendiente escala');
       setText('obdAverage', 'Pendiente escala');
+      summarizeCanResponses();
     } catch (error) {
       addLog(`ERROR lectura Deepal: ${error.message || error}`);
       setText('obdUpdated', 'Lectura interrumpida · revisar registro');
@@ -267,7 +299,7 @@
     }
   }
 
-  async function connect() {
+  async function connect(knownDevice = null) {
     if (!navigator.bluetooth) {
       renderStatus('Web Bluetooth no disponible en este navegador', false);
       addLog('Android: Chrome compatible; iPhone: navegador con Web Bluetooth como Bluefy.');
@@ -277,8 +309,9 @@
     state.connecting = true;
     renderStatus('Buscando Vgate iCar Pro 2S…', false);
     try {
-      const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: adapterProfile().optionalServices });
+      const device = knownDevice || await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: adapterProfile().optionalServices });
       state.device = device;
+      try { localStorage.setItem(STORED_DEVICE_KEY, device.id); } catch (_) {}
       device.addEventListener('gattserverdisconnected', disconnectHandler);
       renderStatus(`Conectando a ${device.name || 'adaptador BLE'}…`, false);
       state.server = await device.gatt.connect();
@@ -351,10 +384,11 @@
 
   async function copyLog() {
     const content = [
-      'EV Cockpit V31 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      'EV Cockpit V32 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
       `Adapter profile: ${adapterProfile().label}`, `Phone platform: ${detectPhonePlatform()}`, `BLE advertised name: ${state.device?.name || 'no informado'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
+      `CAN response counts: positive=${state.responseStats.positive}; negative=${state.responseStats.negative}; no-response=${state.responseStats.noResponse}`, 
       `Raw SOC F22F: ${state.raw.soc?.join(' ') || 'none'}`,
       `Raw Voltage F228: ${state.raw.voltage?.join(' ') || 'none'}`,
       `Raw Current F229: ${state.raw.current?.join(' ') || 'none'}`,
@@ -430,6 +464,27 @@
     return false;
   }
 
+  async function attemptRememberedDeviceReconnect() {
+    if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') {
+      addLog('V32: este Chrome no ofrece recuperación de dispositivos BLE autorizados; se mantiene conexión manual.');
+      return;
+    }
+    try {
+      const devices = await navigator.bluetooth.getDevices();
+      const savedId = localStorage.getItem(STORED_DEVICE_KEY);
+      let device = savedId ? devices.find(item => item.id === savedId) : null;
+      if (!device && devices.length === 1) device = devices[0];
+      if (!device) {
+        addLog(`V32: ${devices.length} dispositivo(s) BLE autorizado(s); selecciona el Vgate con el botón OBD.`);
+        return;
+      }
+      addLog(`V32: intentando recuperar el dispositivo autorizado ${device.name || 'BLE sin nombre'} sin abrir el selector.`);
+      await connect(device);
+    } catch (error) {
+      addLog(`V32: reconexión automática no disponible (${error.message || error}); utiliza el botón OBD para seleccionar el Vgate.`);
+    }
+  }
+
   function init() {
     if (!applyPlatformOBDCompatibility()) return;
     const selector = el('obdVehicleProfile');
@@ -446,8 +501,10 @@
       else if (!state.connecting) showVehiclePicker(!!el('obdVehiclePicker')?.hidden);
     });
     const copyBtn = el('obdCopyBtn'); if (copyBtn) copyBtn.addEventListener('click', copyLog);
+    const clearBtn = el('obdClearBtn'); if (clearBtn) clearBtn.addEventListener('click', () => clearDiagnosticLog(true));
     const pollBtn = el('obdTestPoll');
     if (pollBtn) pollBtn.addEventListener('click', () => {
+      clearDiagnosticLog(true);
       if (!state.connected) addLog('TEST: conecta primero el Vgate BLE.');
       else if (isTesla()) runAdapterDiagnostics();
       else pollDeepal();
@@ -464,9 +521,10 @@
     if (version) { const tap = () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } }; version.addEventListener('click', tap); version.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tap(); } }); }
     if (!navigator.bluetooth) renderStatus('BLE no disponible aquí', false); else renderStatus('OBD sin conectar', false);
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
-    addLog(`V31: plataforma detectada ${detectPhonePlatform()}; perfil ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
+    addLog(`V32: plataforma detectada ${detectPhonePlatform()}; perfil ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
     addLog('El nombre mostrado en los ajustes Bluetooth del teléfono puede diferir del nombre anunciado por BLE. Se conserva el dispositivo realmente seleccionado en el selector del navegador; no se fuerza IOS-Vlink ni Android-Vlink.');
     addLog('Tesla CAN: no se lanzan PIDs ni tramas sin confirmar primero compatibilidad y mapa de señales.');
+    attemptRememberedDeviceReconnect();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true }); else init();
