@@ -122,7 +122,9 @@
     .settings-threshold input { flex:1; accent-color:#20d9ff; }
     .settings-warning { color:#ffca8a; }
     .wake-status { color: #8FA3BF; margin-left: 8px; }
-     .app-version { position:fixed; right:5px; bottom:2px; z-index:20; color:#FF6600; font-size:8px; line-height:1; font-weight:800; opacity:.55; padding:2px 3px; pointer-events:auto; }
+     .app-version { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; min-width:38px; padding:5px 7px; border:1px solid #9a4a12; border-radius:7px; background:#24170f; color:#ff8a32; font-size:10px; line-height:1; font-weight:900; letter-spacing:.04em; opacity:1; cursor:pointer; user-select:none; }
+    .fullscreen-exit { display:none; flex:0 0 auto; padding:7px 9px; border:1px solid #40566d; background:#263648; color:#e7f1ff; font-size:10px; white-space:nowrap; }
+    .fullscreen-exit.visible { display:inline-flex; }
     button { background: #2979FF; color: #fff; border: none; padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
     button.muted { background: #455A64; }
     @media (max-width: 520px) {
@@ -139,6 +141,8 @@
  <span id="gpsStatus" style="font-size:11px; color:#FFAB40; font-weight:700;">Iniciando GPS...</span>
  <span id="roadName" class="road-name">Localizando vía...</span>
  <div class="btn-group">
+ <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V31; cinco pulsaciones para diagnóstico" title="EV Cockpit V31 · cinco pulsaciones para diagnóstico">V31</span>
+ <button id="fullscreenExitBtn" class="fullscreen-exit" type="button" aria-label="Salir de pantalla completa">↙ Ventana</button>
  <button id="settingsBtn" type="button" class="muted" aria-label="Configuración">⚙</button>
  </div>
  </div>
@@ -199,7 +203,6 @@
    </div>
  </section>
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
- <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V30">V30</span>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
      <div class="settings-head"><h2 id="settingsTitle">Funciones extra</h2><button id="settingsClose" class="muted" type="button">Volver al cockpit</button></div>
@@ -273,6 +276,21 @@
       };
       document.addEventListener('pointerup', requestImmersive, { once: true });
       document.addEventListener('click', requestImmersive, { once: true });
+    })();
+
+    // Salida explícita del modo fullscreen cuando el navegador ofrece Fullscreen API.
+    (function setupFullscreenExit() {
+      const button = document.getElementById('fullscreenExitBtn');
+      if (!button) return;
+      const supported = typeof document.exitFullscreen === 'function';
+      const refresh = () => button.classList.toggle('visible', supported && !!document.fullscreenElement);
+      button.addEventListener('click', async () => {
+        if (!document.fullscreenElement || typeof document.exitFullscreen !== 'function') return;
+        try { await document.exitFullscreen(); }
+        catch (error) { button.textContent = 'No disponible'; setTimeout(() => { button.textContent = '↙ Ventana'; }, 1800); }
+      });
+      document.addEventListener('fullscreenchange', refresh);
+      refresh();
     })();
 
     if ('serviceWorker' in navigator) {

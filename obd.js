@@ -290,7 +290,7 @@
       state.connecting = false;
       if (window.EVCockpitSheets) window.EVCockpitSheets.beginSession({ vehicle: profile().label, adapter: adapterProfile().label });
       renderStatus(`Conectado: ${device.name || 'Vgate BLE'}`, true);
-      addLog(`BLE conectado · servicio ${state.service.uuid} · RX ${state.rx.uuid} · TX ${state.tx.uuid}`);
+      addLog(`BLE conectado · nombre anunciado: ${device.name || 'no informado'} · plataforma: ${detectPhonePlatform()} · servicio ${state.service.uuid} · RX ${state.rx.uuid} · TX ${state.tx.uuid}`);
       await initializeAdapter();
       if (isTesla()) {
         state.adapter.canStatus = 'No validado: Vgate/CAN Tesla';
@@ -351,15 +351,15 @@
 
   async function copyLog() {
     const content = [
-      'EV Cockpit V30 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
-      `Adapter profile: ${adapterProfile().label}`, `Adapter: ${state.device?.name || 'unknown'}`, `Connected: ${state.connected}`,
+      'EV Cockpit V31 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      `Adapter profile: ${adapterProfile().label}`, `Phone platform: ${detectPhonePlatform()}`, `BLE advertised name: ${state.device?.name || 'no informado'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
       `Raw SOC F22F: ${state.raw.soc?.join(' ') || 'none'}`,
       `Raw Voltage F228: ${state.raw.voltage?.join(' ') || 'none'}`,
       `Raw Current F229: ${state.raw.current?.join(' ') || 'none'}`,
       ...state.log
-    ].join('\\n');
+    ].join('\n');
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(content);
@@ -381,6 +381,16 @@
       addLog(`No se pudo copiar el diagnóstico: ${error.message || error}`);
       setText('obdUpdated', 'No se pudo copiar · mantén pulsado el registro para copiarlo');
     }
+  }
+
+  function detectPhonePlatform() {
+    const ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/iPhone|iPad|iPod/i.test(ua) || (/MacIntel/.test(navigator.platform || '') && navigator.maxTouchPoints > 1)) return 'iOS/iPadOS';
+    if (/Windows/i.test(ua)) return 'Windows';
+    if (/Macintosh|Mac OS/i.test(ua)) return 'macOS';
+    if (/Linux/i.test(ua)) return 'Linux';
+    return 'No identificada';
   }
 
   function detectIOSBrowser() {
@@ -451,10 +461,11 @@
     });
     const version = el('appVersion');
     let taps = 0, tapTimer = null;
-    if (version) version.addEventListener('click', () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } });
+    if (version) { const tap = () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } }; version.addEventListener('click', tap); version.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tap(); } }); }
     if (!navigator.bluetooth) renderStatus('BLE no disponible aquí', false); else renderStatus('OBD sin conectar', false);
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
-    addLog(`V20: perfil de adaptador ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
+    addLog(`V31: plataforma detectada ${detectPhonePlatform()}; perfil ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
+    addLog('El nombre mostrado en los ajustes Bluetooth del teléfono puede diferir del nombre anunciado por BLE. Se conserva el dispositivo realmente seleccionado en el selector del navegador; no se fuerza IOS-Vlink ni Android-Vlink.');
     addLog('Tesla CAN: no se lanzan PIDs ni tramas sin confirmar primero compatibilidad y mapa de señales.');
   }
 
