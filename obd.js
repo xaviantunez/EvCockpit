@@ -349,9 +349,9 @@
     addLog(`Perfil de vehículo seleccionado: ${profile().label}.`);
   }
 
-  function copyLog() {
+  async function copyLog() {
     const content = [
-      'EV Cockpit V20 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      'EV Cockpit V30 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
       `Adapter profile: ${adapterProfile().label}`, `Adapter: ${state.device?.name || 'unknown'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
@@ -359,9 +359,28 @@
       `Raw Voltage F228: ${state.raw.voltage?.join(' ') || 'none'}`,
       `Raw Current F229: ${state.raw.current?.join(' ') || 'none'}`,
       ...state.log
-    ].join('\n');
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(content).then(() => setText('obdUpdated', 'Registro copiado')).catch(() => addLog('No se pudo copiar el registro'));
-    else addLog('Portapapeles no disponible en este navegador');
+    ].join('\\n');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(content);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = content;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const copied = document.execCommand('copy');
+        area.remove();
+        if (!copied) throw new Error('El navegador no permitió copiar al portapapeles');
+      }
+      setText('obdUpdated', 'Diagnóstico copiado · pega el texto en el chat');
+      addLog('Diagnóstico copiado al portapapeles.');
+    } catch (error) {
+      addLog(`No se pudo copiar el diagnóstico: ${error.message || error}`);
+      setText('obdUpdated', 'No se pudo copiar · mantén pulsado el registro para copiarlo');
+    }
   }
 
   function detectIOSBrowser() {
@@ -424,6 +443,12 @@
       else pollDeepal();
     });
     const closeTest = el('obdTestClose'); if (closeTest) closeTest.addEventListener('click', () => toggleTestPanel(false));
+    const settingsDiagnosticBtn = el('settingsDiagnosticBtn');
+    if (settingsDiagnosticBtn) settingsDiagnosticBtn.addEventListener('click', () => {
+      el('settingsOverlay')?.classList.remove('visible');
+      toggleTestPanel(true);
+      requestAnimationFrame(() => el('obdTestPanel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+    });
     const version = el('appVersion');
     let taps = 0, tapTimer = null;
     if (version) version.addEventListener('click', () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } });

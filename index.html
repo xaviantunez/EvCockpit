@@ -199,10 +199,15 @@
    </div>
  </section>
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
- <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V29">V29</span>
+ <span id="appVersion" class="app-version" aria-label="Versión compilada" title="EV Cockpit V30">V30</span>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
      <div class="settings-head"><h2 id="settingsTitle">Funciones extra</h2><button id="settingsClose" class="muted" type="button">Volver al cockpit</button></div>
+     <div class="settings-group">
+       <h3>DIAGNÓSTICO OBD</h3>
+       <p class="settings-help">Abre el panel técnico para consultar el estado BLE, las respuestas RAW del vehículo y copiar el registro que necesitamos para revisar la conexión.</p>
+       <button id="settingsDiagnosticBtn" type="button" style="width:100%;margin-top:10px;">Abrir diagnóstico OBD</button>
+     </div>
      <div class="settings-group">
        <h3>CONTADORES DEL VIAJE</h3>
        <p class="settings-help">Pon a cero la distancia, el tiempo y la velocidad media del viaje actual.</p>
