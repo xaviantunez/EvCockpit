@@ -141,7 +141,7 @@
  <span id="gpsStatus" style="font-size:11px; color:#FFAB40; font-weight:700;">Iniciando GPS...</span>
  <span id="roadName" class="road-name">Localizando vía...</span>
  <div class="btn-group">
- <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V32; cinco pulsaciones para diagnóstico" title="EV Cockpit V32 · cinco pulsaciones para diagnóstico">V32</span>
+ <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V33; cinco pulsaciones para diagnóstico" title="EV Cockpit V33 · cinco pulsaciones para diagnóstico">V33</span>
  <button id="fullscreenExitBtn" class="fullscreen-exit" type="button" aria-label="Salir de pantalla completa">↙ Ventana</button>
  <button id="settingsBtn" type="button" class="muted" aria-label="Configuración">⚙</button>
  </div>
@@ -195,7 +195,9 @@
        <span>Servicio BLE: <b id="obdTestService">—</b></span><span>Canales RX/TX: <b id="obdTestChars">—</b></span>
        <span>Perfil CAN: <b id="obdTestCanStatus">No comprobado</b></span><span>Versión ELM: <b id="obdElmVersion">—</b></span>
        <span>Protocolo informado: <b id="obdElmProtocol">—</b></span>
-       <span>PID F22F SOC: <b id="obdRawSoc">sin lectura</b></span><span>PID F228 tensión: <b id="obdRawVoltage">sin lectura</b></span>
+       <span>SOC calculado: <b id="obdTestSoc">—</b></span><span>Tensión batería: <b id="obdTestVoltage">—</b></span>
+       <span>Corriente batería: <b id="obdTestCurrent">—</b></span><span>Potencia batería: <b id="obdTestPower">—</b></span>
+       <span>PID F22F SOC: <b id="obdRawSoc">sin lectura</b></span><span>PID F231 SOC alternativo: <b id="obdRawSocAlt">no consultado</b></span><span>PID F228 tensión: <b id="obdRawVoltage">sin lectura</b></span>
        <span>PID F229 corriente: <b id="obdRawCurrent">sin lectura</b></span><span>Última lectura: <b id="obdUpdated">Sin datos</b></span>
      </div>
      <div class="obd-test-actions"><button id="obdTestPoll" type="button">Ejecutar diagnóstico</button><button id="obdCopyBtn" type="button" class="muted">Copiar diagnóstico</button><button id="obdClearBtn" type="button" class="muted">Limpiar diagnóstico</button></div>
@@ -232,7 +234,7 @@
        <select id="sheetsInterval" class="settings-input"><option value="1">Cada 1 segundo</option><option value="5" selected>Cada 5 segundos</option><option value="10">Cada 10 segundos</option><option value="30">Cada 30 segundos</option><option value="60">Cada 60 segundos</option></select>
        <div style="display:flex;gap:8px;margin-top:10px"><button id="sheetsSaveBtn" type="button" style="flex:1">Guardar ajustes</button><button id="sheetsFlushBtn" type="button" class="muted" style="flex:1">Enviar pendientes</button></div>
        <div id="sheetsLogStatus" class="settings-help" role="status" aria-live="polite">Registro inactivo.</div>
-       <p class="settings-help settings-warning">Se guardan únicamente respuestas positivas de los DIDs OBD consultados (datos RAW sin convertir, porque sus escalas aún no están validadas). Si se pierde BLE se detiene la captura. Sin Internet, las muestras válidas quedan en cola local y conservan la hora original; se reintentan al recuperar conexión. No se usa GPS para rellenar huecos.</p>
+       <p class="settings-help settings-warning">Se guardan las respuestas RAW y los valores convertidos de SOC, tensión, corriente, potencia y consumo cuando las señales son válidas. El consumo medio se integra durante el trayecto con lecturas OBD y velocidad GPS; no se inventan muestras si se pierde la conexión. Si se pierde BLE se detiene la captura. Sin Internet, las muestras válidas quedan en cola local y conservan la hora original; se reintentan al recuperar conexión. No se usa GPS para rellenar huecos.</p>
      </div>
      <div class="settings-group">
        <h3>BUSCADOR DE CARGADORES</h3>
