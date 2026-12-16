@@ -81,6 +81,12 @@ initDisplayPreferences();
 document.addEventListener('pointerdown', () => {
   if (orientationMode === 'landscape') applyOrientationPreference({ fromGesture: true });
 }, { once: true });
+document.addEventListener('fullscreenchange', () => {
+  if (orientationMode === 'landscape' && document.fullscreenElement) applyOrientationPreference({ fromGesture: true });
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && orientationMode === 'landscape') applyOrientationPreference();
+});
 
 
 let latestFix = null;
