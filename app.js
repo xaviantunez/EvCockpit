@@ -149,6 +149,7 @@ function resetTrip() {
   announcedEvents.clear();
   localStorage.setItem('pwa_dist', '0');
   localStorage.setItem('pwa_sec', '0');
+  if (window.EVOBD && typeof window.EVOBD.resetTripConsumption === 'function') window.EVOBD.resetTripConsumption();
   updateTripUI();
   speak('Viaje reiniciado');
 }
