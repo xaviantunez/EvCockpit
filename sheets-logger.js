@@ -54,7 +54,10 @@
       event_id: (crypto.randomUUID ? crypto.randomUUID() : `${now}-${Math.random().toString(16).slice(2)}`),
       timestamp: new Date(sample.timestamp || now).toISOString(), trip_id: state.session.id,
       trip_started_at: state.session.startedAt, vehicle: state.session.vehicle, adapter: state.session.adapter,
-      soc_raw: sample.socRaw || '', voltage_raw: sample.voltageRaw || '', current_raw: sample.currentRaw || '',
+      soc_raw: sample.socRaw || '', soc_alt_raw: sample.socAltRaw || '', voltage_raw: sample.voltageRaw || '', current_raw: sample.currentRaw || '',
+      soc_pct: sample.socPct ?? '', soc_source: sample.socSource || '', voltage_v: sample.voltageV ?? '', current_a: sample.currentA ?? '',
+      power_kw: sample.powerKw ?? '', instant_kwh_100km: sample.instantKwh100 ?? '', average_kwh_100km: sample.averageKwh100 ?? '',
+      speed_kmh: sample.speedKmh ?? '', trip_energy_kwh: sample.tripEnergyKWh ?? '', trip_distance_km: sample.tripDistanceKm ?? '',
       valid_dids: (sample.validDids || []).join(','), raw_json: JSON.stringify(sample.raw || {})
     };
     const q = readQueue(); q.push(record); writeQueue(q);

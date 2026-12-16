@@ -1,16 +1,16 @@
-EV COCKPIT V29 — REGISTRO OBD EN GOOGLE SHEETS
+EV COCKPIT V33 — REGISTRO OBD EN GOOGLE SHEETS
 
 INCLUIDO
-- Captura solo cuando el enlace BLE está conectado y llegan respuestas positivas a uno o más DIDs (F22F/F228/F229).
+- Captura solo cuando el enlace BLE está conectado y llegan respuestas válidas a uno o más DIDs (F22F/F228/F229; F231 como SOC alternativo).
 - La frecuencia de registro es configurable: 1, 5, 10, 30 o 60 s (por defecto 5 s). Las consultas OBD internas siguen funcionando a su ritmo; se selecciona una muestra para registrar según el intervalo.
 - Cada conexión BLE inicia un identificador de trayecto nuevo. Al desconectar se detiene la captura. No se crean datos GPS sustitutivos.
 - Si no hay Internet, las muestras se conservan localmente con su timestamp de lectura y se intenta enviar al recuperar conexión.
 - El receptor Apps Script añade filas, no cambia encabezados y deduplica event_id. Si no reconoce ningún encabezado, no escribe.
-- Los datos Deepal siguen en RAW: no se convierten a SOC/voltios/amperios porque las escalas F22F/F228/F229 aún no están verificadas.
+- Se guardan tanto los datos RAW como los valores convertidos: SOC, tensión, corriente, potencia y consumo instantáneo/medio. El Apps Script reconoce también los nuevos encabezados numéricos.
 
 CONFIGURAR GOOGLE APPS SCRIPT
 1. Abre https://script.google.com/ y crea un proyecto nuevo.
-2. Copia el contenido de Google_Apps_Script_V29.gs en Code.gs.
+2. Copia el contenido de Google_Apps_Script_V33.gs en Code.gs.
 3. En CONFIG, sustituye SECRET por una clave aleatoria larga (no reutilices contraseñas). SHEET_ID y SHEET_NAME ya apuntan al documento y pestaña facilitados.
 4. Ejecuta testConfiguration y autoriza el acceso. Comprueba en el registro de ejecución los encabezados reconocidos.
 5. Implementar > Nueva implementación > Aplicación web. Ejecutar como: tú. Quién tiene acceso: cualquiera. La clave SECRET limita las escrituras. Copia la URL terminada en /exec.

@@ -1,4 +1,4 @@
-/* EV Cockpit V18 · transporte BLE común + perfiles de vehículo.
+/* EV Cockpit V33 · telemetría de batería Deepal S05 por BLE/ELM327.
  * Adaptador previsto: Vgate iCar Pro 2S BLE (ELM327 BLE).
  * Deepal: consultas Mode 22 conocidas; respuestas conservadas en RAW hasta validar escalas.
  * Tesla Model 3 2026: diagnóstico de capacidades del adaptador, sin inventar PIDs/CAN IDs.
@@ -39,7 +39,7 @@
     'tesla-model3-2026-sr': { label: 'Tesla Model 3 2026 · Standard Range', family: 'tesla' },
     'tesla-model3-2026-lr': { label: 'Tesla Model 3 2026 · Long Range', family: 'tesla' }
   };
-  const DID = { soc: '22F22F', voltage: '22F228', current: '22F229' };
+  const DID = { soc: '22F22F', socFallback: '22F231', voltage: '22F228', current: '22F229' };
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const storedProfile = localStorage.getItem('evcockpit_vehicle_profile');
@@ -50,7 +50,9 @@
     rxText: '', log: [], lastRead: null, profileId: VEHICLES[storedProfile] ? storedProfile : 'deepal-s05-pro',
     adapterProfileId: 'vgate-icar-pro-2s',
     adapter: { elm: '—', protocol: '—', protocolNumber: '—', canStatus: 'No comprobado' },
-    raw: { soc: null, voltage: null, current: null },
+    raw: { soc: null, socAlt: null, voltage: null, current: null },
+    telemetry: { socPct: null, socSource: '', voltageV: null, currentA: null, powerKw: null, instantKwh100: null, averageKwh100: null, speedKmh: 0, energyKWh: Number(localStorage.getItem('evcockpit_obd_trip_energy_kwh') || 0) || 0, distanceKm: Number(localStorage.getItem('evcockpit_obd_trip_distance_km') || 0) || 0 },
+    lastPowerSampleAt: null, lastPowerKw: null, lastSpeedKmh: null,
     responseStats: { positive: 0, negative: 0, noResponse: 0 }
   };
 
@@ -77,6 +79,10 @@
     setText('obdTestCanStatus', state.adapter.canStatus);
     setText('obdElmVersion', state.adapter.elm);
     setText('obdElmProtocol', state.adapter.protocol);
+    setText('obdTestSoc', state.telemetry.socPct === null ? '—' : state.telemetry.socPct.toFixed(1) + ' % (' + state.telemetry.socSource + ')');
+    setText('obdTestVoltage', state.telemetry.voltageV === null ? '—' : state.telemetry.voltageV.toFixed(1) + ' V');
+    setText('obdTestCurrent', state.telemetry.currentA === null ? '—' : state.telemetry.currentA.toFixed(1) + ' A');
+    setText('obdTestPower', state.telemetry.powerKw === null ? '—' : state.telemetry.powerKw.toFixed(2) + ' kW');
   }
 
   function toggleTestPanel(force) {
@@ -185,7 +191,7 @@
   function showRaw(name, bytes) {
     state.raw[name] = bytes;
     const value = bytes?.join(' ') || 'sin respuesta';
-    const labels = { soc: 'PID F22F · raw', voltage: 'F228 · tensión raw', current: 'F229 · corriente raw' };
+    const labels = { soc: 'F22F · SOC raw', socAlt: 'F231 · SOC alternativo raw', voltage: 'F228 · tensión raw', current: 'F229 · corriente raw' };
     setText(`obdRaw${name[0].toUpperCase()}${name.slice(1)}`, `${labels[name]} : ${value}`);
   }
 
@@ -211,22 +217,23 @@
   }
 
   async function initializeDeepal() {
-    for (const command of ['ATSP0', 'ATCAF1', 'ATSH7A1']) await writeCommand(command);
-    addLog('Perfil Deepal: cabecera 7A1 preparada; DIDs F22F/F228/F229 pendientes de validar en unidades/escalas.');
+    for (const command of ['ATSP6', 'ATCAF1', 'ATSH7A1']) await writeCommand(command);
+    addLog('Perfil Deepal: CAN ISO 15765-4 (protocolo 6), formato CAN automático y cabecera BMS 7A1.');
   }
 
   function clearDiagnosticLog(announce = true) {
     state.log = [];
-    state.raw = { soc: null, voltage: null, current: null };
+    state.raw = { soc: null, socAlt: null, voltage: null, current: null };
     state.responseStats = { positive: 0, negative: 0, noResponse: 0 };
     state.adapter.canStatus = 'No comprobado';
     setText('obdLog', '');
-    setText('obdRawSoc', 'PID F22F · sin lectura');
+    setText('obdRawSoc', 'F22F · sin lectura');
+    setText('obdRawSocAlt', 'F231 · no consultado');
     setText('obdRawVoltage', 'F228 · tensión raw: —');
     setText('obdRawCurrent', 'F229 · corriente raw: —');
     setText('obdUpdated', 'Diagnóstico nuevo · esperando resultados');
     updateTestPanel();
-    if (announce) addLog('V32: registro anterior borrado; comienza un diagnóstico nuevo.');
+    if (announce) addLog('V33: registro anterior borrado; comienza un diagnóstico nuevo.');
   }
 
   function summarizeCanResponses() {
@@ -271,32 +278,102 @@
     }
   }
 
+  function decodeSocPrimary(bytes) {
+    if (!Array.isArray(bytes) || !bytes.length) return null;
+    const value = Number.parseInt(bytes[0], 16);
+    return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+  }
+  function decodeSocFallback(bytes) {
+    if (!Array.isArray(bytes) || bytes.length < 2) return null;
+    const value = (Number.parseInt(bytes[0], 16) * 256 + Number.parseInt(bytes[1], 16)) / 10;
+    return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+  }
+  function decodeUint16(bytes) {
+    if (!Array.isArray(bytes) || bytes.length < 2) return null;
+    const value = Number.parseInt(bytes[0], 16) * 256 + Number.parseInt(bytes[1], 16);
+    return Number.isFinite(value) ? value : null;
+  }
+  function currentSpeedKmh() {
+    const value = Number.parseFloat(el('speedNum')?.textContent || '0');
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  }
+  function persistTripEnergy() {
+    try { localStorage.setItem('evcockpit_obd_trip_energy_kwh', String(state.telemetry.energyKWh)); localStorage.setItem('evcockpit_obd_trip_distance_km', String(state.telemetry.distanceKm)); } catch (_) {}
+  }
+  function integrateTripConsumption(powerKw, speedKmh, timestamp) {
+    const previousAt = state.lastPowerSampleAt;
+    if (previousAt !== null && state.lastPowerKw !== null && state.lastSpeedKmh !== null) {
+      const elapsed = (timestamp - previousAt) / 1000;
+      if (elapsed > 0 && elapsed <= 8 && speedKmh >= 3 && state.lastSpeedKmh >= 3) {
+        const meanSpeed = (speedKmh + state.lastSpeedKmh) / 2;
+        const meanPower = (powerKw + state.lastPowerKw) / 2;
+        state.telemetry.distanceKm += meanSpeed * elapsed / 3600;
+        state.telemetry.energyKWh += meanPower * elapsed / 3600;
+        persistTripEnergy();
+      }
+    }
+    state.lastPowerSampleAt = timestamp; state.lastPowerKw = powerKw; state.lastSpeedKmh = speedKmh;
+    state.telemetry.speedKmh = speedKmh;
+    state.telemetry.averageKwh100 = state.telemetry.distanceKm >= 0.05 ? state.telemetry.energyKWh / state.telemetry.distanceKm * 100 : null;
+  }
+  function renderBatteryTelemetry() {
+    const t = state.telemetry;
+    setText('obdSoc', t.socPct === null ? '—' : t.socPct.toFixed(0) + '%');
+    if (t.powerKw === null) setText('obdInstant', '—');
+    else if (t.speedKmh >= 3) { t.instantKwh100 = t.powerKw * 100 / t.speedKmh; setText('obdInstant', t.instantKwh100.toFixed(1) + ' kWh/100 km'); }
+    else { t.instantKwh100 = null; setText('obdInstant', t.powerKw < -0.1 ? 'Carga ' + Math.abs(t.powerKw).toFixed(1) + ' kW' : t.powerKw.toFixed(1) + ' kW'); }
+    setText('obdAverage', t.averageKwh100 === null ? '—' : t.averageKwh100.toFixed(1) + ' kWh/100 km');
+    setText('obdTestSoc', t.socPct === null ? '—' : t.socPct.toFixed(1) + ' % (' + t.socSource + ')');
+    setText('obdTestVoltage', t.voltageV === null ? '—' : t.voltageV.toFixed(1) + ' V');
+    setText('obdTestCurrent', t.currentA === null ? '—' : t.currentA.toFixed(1) + ' A');
+    setText('obdTestPower', t.powerKw === null ? '—' : t.powerKw.toFixed(2) + ' kW');
+  }
+  function resetTripConsumption() {
+    state.telemetry.energyKWh = 0; state.telemetry.distanceKm = 0; state.telemetry.averageKwh100 = null; state.telemetry.instantKwh100 = null;
+    state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null;
+    persistTripEnergy(); renderBatteryTelemetry(); addLog('Consumo medio OBD reiniciado junto con los contadores del viaje.');
+  }
   async function pollDeepal() {
     if (!state.connected || state.busy || isTesla()) return;
     state.busy = true;
     try {
-      const soc = await writeCommand(DID.soc);
-      showRaw('soc', extractDid(soc, 'F22F'));
-      const voltage = await writeCommand(DID.voltage);
-      showRaw('voltage', extractDid(voltage, 'F228'));
-      const current = await writeCommand(DID.current);
-      showRaw('current', extractDid(current, 'F229'));
+      const socResponse = await writeCommand(DID.soc);
+      state.raw.soc = extractDid(socResponse, 'F22F'); state.raw.socAlt = null;
+      let socPct = decodeSocPrimary(state.raw.soc); let socSource = 'F22F';
+      if (socPct === null) {
+        const fallbackResponse = await writeCommand(DID.socFallback);
+        state.raw.socAlt = extractDid(fallbackResponse, 'F231'); socPct = decodeSocFallback(state.raw.socAlt);
+        socSource = socPct === null ? '' : 'F231';
+      }
+      showRaw('soc', state.raw.soc); showRaw('socAlt', state.raw.socAlt);
+      const voltageResponse = await writeCommand(DID.voltage); state.raw.voltage = extractDid(voltageResponse, 'F228'); showRaw('voltage', state.raw.voltage);
+      const currentResponse = await writeCommand(DID.current); state.raw.current = extractDid(currentResponse, 'F229'); showRaw('current', state.raw.current);
+      const voltageRaw = decodeUint16(state.raw.voltage); const currentRaw = decodeUint16(state.raw.current);
+      const voltageV = voltageRaw === null ? null : voltageRaw / 10;
+      const currentA = currentRaw === null ? null : (currentRaw - 6015) / 10;
+      const plausible = voltageV !== null && voltageV >= 100 && voltageV <= 500 && currentA !== null && currentA >= -650 && currentA <= 650;
+      const powerKw = plausible ? -(voltageV * currentA) / 1000 : null;
+      state.telemetry.socPct = socPct; state.telemetry.socSource = socSource;
+      state.telemetry.voltageV = voltageV; state.telemetry.currentA = currentA; state.telemetry.powerKw = powerKw;
       state.lastRead = Date.now();
-      const validDids = ['soc','voltage','current'].filter(key => Array.isArray(state.raw[key]) && state.raw[key].length > 0);
-      const received = validDids.length;
-      if (window.EVCockpitSheets && received > 0) window.EVCockpitSheets.onSample({ valid: true, timestamp: state.lastRead, validDids, socRaw: state.raw.soc?.join(' ') || '', voltageRaw: state.raw.voltage?.join(' ') || '', currentRaw: state.raw.current?.join(' ') || '', raw: state.raw });
-      setText('obdUpdated', `${received}/3 DIDs recibidos · escalas pendientes`);
-      // No convertir los bytes a unidades hasta disponer de una captura validada del S05.
-      setText('obdSoc', 'Pendiente escala');
-      setText('obdInstant', 'Pendiente escala');
-      setText('obdAverage', 'Pendiente escala');
+      if (powerKw !== null) integrateTripConsumption(powerKw, currentSpeedKmh(), state.lastRead);
+      else { state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null; }
+      renderBatteryTelemetry();
+      const validDids = [];
+      if (socPct !== null) validDids.push(socSource === 'F231' ? 'soc_f231' : 'soc_f22f');
+      if (voltageV !== null) validDids.push('voltage'); if (currentA !== null) validDids.push('current');
+      if (window.EVCockpitSheets && validDids.length > 0) window.EVCockpitSheets.onSample({
+        valid: true, timestamp: state.lastRead, validDids, socRaw: state.raw.soc?.join(' ') || '', socAltRaw: state.raw.socAlt?.join(' ') || '',
+        voltageRaw: state.raw.voltage?.join(' ') || '', currentRaw: state.raw.current?.join(' ') || '', socPct, socSource, voltageV, currentA, powerKw,
+        instantKwh100: state.telemetry.instantKwh100, averageKwh100: state.telemetry.averageKwh100, speedKmh: state.telemetry.speedKmh,
+        tripEnergyKWh: state.telemetry.energyKWh, tripDistanceKm: state.telemetry.distanceKm, raw: state.raw
+      });
+      setText('obdUpdated', validDids.length + '/3 señales válidas · CAN 7A1 · ' + (socSource || 'SOC sin lectura'));
+      if (socSource === 'F231') addLog('SOC leído mediante DID alternativo F231 (A*256+B)/10; revisar F22F en la siguiente prueba.');
+      if (powerKw === null) addLog('No se calcula potencia: tensión/corriente ausentes o fuera de rango.');
       summarizeCanResponses();
-    } catch (error) {
-      addLog(`ERROR lectura Deepal: ${error.message || error}`);
-      setText('obdUpdated', 'Lectura interrumpida · revisar registro');
-    } finally {
-      state.busy = false;
-    }
+    } catch (error) { addLog('ERROR lectura Deepal: ' + (error.message || error)); setText('obdUpdated', 'Lectura interrumpida · revisar registro'); }
+    finally { state.busy = false; }
   }
 
   async function connect(knownDevice = null) {
@@ -363,8 +440,9 @@
     renderStatus('OBD desconectado', false);
     setText('obdUpdated', 'Sin datos en directo');
     setText('obdSoc', '—'); setText('obdInstant', '—'); setText('obdAverage', '—');
-    setText('obdRawSoc', 'PID F22F · sin lectura'); setText('obdRawVoltage', 'F228 · tensión raw: —'); setText('obdRawCurrent', 'F229 · corriente raw: —');
-    state.raw = { soc: null, voltage: null, current: null };
+    setText('obdRawSoc', 'F22F · sin lectura'); setText('obdRawSocAlt', 'F231 · no consultado'); setText('obdRawVoltage', 'F228 · tensión raw: —'); setText('obdRawCurrent', 'F229 · corriente raw: —');
+    state.raw = { soc: null, socAlt: null, voltage: null, current: null };
+    state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null;
   }
 
   async function changeVehicle(nextId) {
@@ -377,6 +455,8 @@
     const selector = el('obdVehicleProfile');
     if (selector) selector.value = nextId;
     setText('obdSoc', '—'); setText('obdInstant', '—'); setText('obdAverage', '—');
+    state.telemetry.socPct = null; state.telemetry.voltageV = null; state.telemetry.currentA = null; state.telemetry.powerKw = null; state.lastPowerSampleAt = null;
+    renderBatteryTelemetry();
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
     renderStatus(`Perfil: ${profile().label} · conecta el Vgate`, false);
     addLog(`Perfil de vehículo seleccionado: ${profile().label}.`);
@@ -390,8 +470,14 @@
       `CAN status: ${state.adapter.canStatus}`,
       `CAN response counts: positive=${state.responseStats.positive}; negative=${state.responseStats.negative}; no-response=${state.responseStats.noResponse}`, 
       `Raw SOC F22F: ${state.raw.soc?.join(' ') || 'none'}`,
+      `Raw SOC alternate F231: ${state.raw.socAlt?.join(' ') || 'not queried'}`,
       `Raw Voltage F228: ${state.raw.voltage?.join(' ') || 'none'}`,
       `Raw Current F229: ${state.raw.current?.join(' ') || 'none'}`,
+      `SOC: ${state.telemetry.socPct ?? '—'} % (${state.telemetry.socSource || 'none'})`,
+      `Pack voltage: ${state.telemetry.voltageV ?? '—'} V`, `Pack current: ${state.telemetry.currentA ?? '—'} A`,
+      `Pack power: ${state.telemetry.powerKw ?? '—'} kW`, `Instant consumption: ${state.telemetry.instantKwh100 ?? '—'} kWh/100km`,
+      `Average consumption: ${state.telemetry.averageKwh100 ?? '—'} kWh/100km`,
+      `Trip energy: ${state.telemetry.energyKWh.toFixed(4)} kWh`, `Trip distance: ${state.telemetry.distanceKm.toFixed(4)} km`,
       ...state.log
     ].join('\n');
     try {
@@ -527,6 +613,7 @@
     attemptRememberedDeviceReconnect();
   }
 
+  window.EVOBD = { resetTripConsumption, getTelemetry: () => ({ ...state.telemetry }) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true }); else init();
   window.addEventListener('pagehide', () => cleanup(true));
 })();
