@@ -96,15 +96,6 @@
 
   function renderStatus(message, connected = state.connected) {
     updateTestPanel();
-    const btn = el('obdConnectBtn');
-    if (btn) {
-      btn.textContent = state.connecting ? 'OBD CONECTANDO…' : (connected ? 'OBD CONECTADO · DESCONECTAR' : 'OBD · CONFIGURAR EN AJUSTES');
-      btn.disabled = state.connecting;
-      btn.classList.toggle('connected', !!connected && !state.connecting);
-      btn.classList.toggle('connecting', !!state.connecting);
-      btn.setAttribute('aria-label', state.connecting ? 'Conectando al adaptador OBD' : (connected ? 'OBD conectado. Pulsar para desconectar' : 'OBD desconectado. Abrir configuración para autorizar el Vgate'));
-      btn.setAttribute('aria-expanded', 'false');
-    }
   }
 
   function showVehiclePicker(show) {
@@ -113,8 +104,6 @@
     if (!picker || !select) return;
     picker.hidden = !show;
     if (show) { select.value = ''; select.focus(); }
-    const btn = el('obdConnectBtn');
-    if (btn) btn.setAttribute('aria-expanded', String(show));
   }
 
   function onNotification(event) {
@@ -604,15 +593,6 @@
       }
       setSetupStatus('Selecciona el Vgate en la ventana Bluetooth del navegador…');
       await connect();
-    });
-    const connectBtn = el('obdConnectBtn');
-    if (connectBtn) connectBtn.addEventListener('click', () => {
-      if (state.connected) cleanup(true);
-      else {
-        const overlay = el('settingsOverlay');
-        overlay?.classList.add('visible');
-        requestAnimationFrame(() => el('obdConnectionSettings')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-      }
     });
     const copyBtn = el('obdCopyBtn'); if (copyBtn) copyBtn.addEventListener('click', copyLog);
     const clearBtn = el('obdClearBtn'); if (clearBtn) clearBtn.addEventListener('click', () => clearDiagnosticLog(true));
