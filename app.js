@@ -6,6 +6,89 @@ let currentSpeedKmh = 0;
 let currentLimit = null;
 let voiceEnabled = localStorage.getItem('ev_voice_enabled') !== 'false';
 
+// Preferencias de presentación del cockpit.
+const UPCOMING_SIGNS_KEY = 'ev_upcoming_signs_count';
+const ORIENTATION_MODE_KEY = 'ev_orientation_mode';
+let upcomingSignsCount = (() => {
+  const saved = Number.parseInt(localStorage.getItem(UPCOMING_SIGNS_KEY) ?? '2', 10);
+  return Number.isInteger(saved) ? Math.max(0, Math.min(2, saved)) : 2;
+})();
+let orientationMode = localStorage.getItem(ORIENTATION_MODE_KEY) === 'free' ? 'free' : 'landscape';
+
+function applyUpcomingSignsPreference() {
+  const title = document.querySelector('.upcoming-title');
+  const box = document.getElementById('upcomingBox');
+  if (title) title.hidden = upcomingSignsCount === 0;
+  if (box) {
+    box.hidden = upcomingSignsCount === 0;
+    if (upcomingSignsCount === 0) box.replaceChildren();
+  }
+}
+
+async function applyOrientationPreference({ fromGesture = false } = {}) {
+  const status = document.getElementById('orientationStatus');
+  const orientation = screen.orientation;
+  if (orientationMode === 'free') {
+    try {
+      if (orientation && typeof orientation.unlock === 'function') orientation.unlock();
+      if (status) status.textContent = 'Orientación libre: EV Cockpit seguirá la posición elegida por el dispositivo.';
+    } catch (_) {
+      if (status) status.textContent = 'El navegador no permite liberar el bloqueo de orientación; gira el dispositivo manualmente.';
+    }
+    return;
+  }
+  if (!orientation || typeof orientation.lock !== 'function') {
+    if (status) status.textContent = 'Este navegador no permite bloquear la orientación desde la página. Gira el dispositivo a apaisado; la preferencia queda guardada.';
+    return;
+  }
+  try {
+    await orientation.lock('landscape');
+    if (status) status.textContent = 'Orientación apaisada activada.';
+  } catch (_) {
+    if (status) status.textContent = fromGesture
+      ? 'El sistema no ha permitido bloquear la orientación. En iPhone, desactiva el bloqueo de rotación y gira el dispositivo a apaisado.'
+      : 'Se aplicará apaisado cuando el navegador lo permita; algunos navegadores exigen una interacción o una PWA instalada.';
+  }
+}
+
+function initDisplayPreferences() {
+  const countSelect = document.getElementById('upcomingSignsCount');
+  const orientationSelect = document.getElementById('orientationMode');
+  if (countSelect) {
+    countSelect.value = String(upcomingSignsCount);
+    countSelect.addEventListener('change', () => {
+      const value = Number.parseInt(countSelect.value, 10);
+      upcomingSignsCount = Number.isInteger(value) ? Math.max(0, Math.min(2, value)) : 2;
+      localStorage.setItem(UPCOMING_SIGNS_KEY, String(upcomingSignsCount));
+      applyUpcomingSignsPreference();
+      evaluateRoad(latestFix);
+    });
+  }
+  if (orientationSelect) {
+    orientationSelect.value = orientationMode;
+    orientationSelect.addEventListener('change', async () => {
+      orientationMode = orientationSelect.value === 'free' ? 'free' : 'landscape';
+      localStorage.setItem(ORIENTATION_MODE_KEY, orientationMode);
+      await applyOrientationPreference({ fromGesture: true });
+    });
+  }
+  applyUpcomingSignsPreference();
+  applyOrientationPreference();
+}
+
+// Bloqueo apaisado por defecto; algunos navegadores requieren reintento tras gesto.
+initDisplayPreferences();
+document.addEventListener('pointerdown', () => {
+  if (orientationMode === 'landscape') applyOrientationPreference({ fromGesture: true });
+}, { once: true });
+document.addEventListener('fullscreenchange', () => {
+  if (orientationMode === 'landscape' && document.fullscreenElement) applyOrientationPreference({ fromGesture: true });
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && orientationMode === 'landscape') applyOrientationPreference();
+});
+
+
 let latestFix = null;
 let headingFix = null;
 let mapCenter = null;
@@ -349,7 +432,7 @@ function evaluateRoad(point) {
   radarBox.style.display = radar ? 'block' : 'none';
   if (radar) radarBox.textContent = `📷 RADAR · ${Math.round(radar.distance)} m`;
 
-  const signs = events.filter(event => !event.radar).slice(0, 2);
+  const signs = events.filter(event => !event.radar).slice(0, upcomingSignsCount);
   const upcomingBox = document.getElementById('upcomingBox');
   upcomingBox.replaceChildren();
   if (!signs.length) {

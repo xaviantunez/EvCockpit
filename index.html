@@ -32,6 +32,9 @@
     .limit-caption.estimated { color: #FFB74D; }
     .radar-alert { background: rgba(255, 59, 48, 0.25); border: 1px solid #FF3B30; color: #FF6B61; padding: 6px 10px; border-radius: 10px; font-size: 13px; font-weight: 800; width: 100%; text-align: center; display: none; }
     .upcoming-title { width: 100%; color: #8FA3BF; font-size: 10px; font-weight: 900; letter-spacing: .04em; text-align: center; }
+    .upcoming-signs[hidden], .upcoming-title[hidden] { display:none !important; }
+    .settings-select { width:100%; margin-top:7px; background:#1b2a3a; color:#EAF3FF; border:1px solid #40566d; border-radius:8px; padding:9px 10px; font-size:13px; font-weight:700; }
+    .settings-status { margin-top:7px; color:#8FA3BF; font-size:10px; line-height:1.35; }
     .upcoming-signs { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 8px; }
     .sign-card { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 58px; max-width: 72px; }
     .traffic-sign { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 900; line-height: 1; color: #111; background: #fff; border: 4px solid #D50000; border-radius: 50%; box-shadow: 0 2px 8px #0008; }
@@ -50,20 +53,25 @@
     .sign-distance { color: #D7E2F0; font-size: 10px; font-weight: 800; white-space: nowrap; }
     .upcoming-empty { color: #8FA3BF; font-size: 10px; line-height: 1.3; text-align: center; width: 100%; padding: 4px; }
     .btn-group { display: flex; gap: 6px; }
-        .obd-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:5px 7px; margin:0 0 5px; }
+    .obd-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(118px,1.1fr); gap:5px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:6px 8px; margin:0 0 5px; }
     .obd-unavailable-notice { display:none; margin:0 0 5px; padding:7px 10px; border:1px solid #8B5A24; border-radius:9px; background:#2A2118; color:#FFD9A8; font-size:10px; line-height:1.35; text-align:center; }
     .obd-unavailable-notice.visible { display:block; }
         .obd-profile-label { color:#8FA3BF; font-size:9px; font-weight:800; white-space:nowrap; }
     .obd-profile-select { min-width:0; max-width:78%; background:#1b2a3a; color:#EAF3FF; border:1px solid #40566d; border-radius:7px; padding:5px 7px; font-size:10px; font-weight:700; }
     .obd-cell { min-width:0; text-align:center; }
-    .obd-label { color:#8FA3BF; font-size:8px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
-    .obd-value { color:#EAF3FF; font-size:13px; font-weight:900; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .obd-control { display:flex; align-items:center; justify-content:stretch; gap:6px; grid-column:1/-1; min-width:0; }
-    .obd-connect-btn { width:100%; min-width:0; padding:7px 8px; font-size:10px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .obd-label { color:#8FA3BF; font-size:9px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
+    .obd-value { color:#EAF3FF; font-size:clamp(18px,2.4vw,25px); font-weight:900; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.08; }
+    .obd-control { display:flex; align-items:center; justify-content:stretch; gap:6px; grid-column:auto; min-width:0; }
+    .obd-connect-btn { width:100%; min-width:0; padding:8px 7px; font-size:10px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .obd-connect-btn.connected { background:#087F45; }
     .obd-connect-btn.connecting { background:#9A6700; }
     .obd-vehicle-picker { grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:5px 2px 1px; border-top:1px solid #263648; }
     .obd-vehicle-picker[hidden] { display:none; }
+    @media (orientation:portrait) {
+      .obd-strip { grid-template-columns:repeat(3,minmax(0,1fr)); }
+      .obd-control { grid-column:1/-1; }
+    }
+
     .obd-vehicle-picker label { color:#AAB9CC; font-size:9px; font-weight:700; white-space:nowrap; }
     .obd-vehicle-picker .obd-profile-select { flex:1; max-width:none; width:100%; }
             .obd-details { display:none; }
@@ -141,7 +149,7 @@
  <span id="gpsStatus" style="font-size:11px; color:#FFAB40; font-weight:700;">Iniciando GPS...</span>
  <span id="roadName" class="road-name">Localizando vía...</span>
  <div class="btn-group">
- <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V33; cinco pulsaciones para diagnóstico" title="EV Cockpit V33 · cinco pulsaciones para diagnóstico">V33</span>
+ <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V35; cinco pulsaciones para diagnóstico" title="EV Cockpit V35 · cinco pulsaciones para diagnóstico">V35</span>
  <button id="fullscreenExitBtn" class="fullscreen-exit" type="button" aria-label="Salir de pantalla completa">↙ Ventana</button>
  <button id="settingsBtn" type="button" class="muted" aria-label="Configuración">⚙</button>
  </div>
@@ -178,15 +186,6 @@
    <div class="obd-control">
      <button id="obdConnectBtn" class="obd-connect-btn" type="button" aria-expanded="false">OBD DESCONECTADO</button>
    </div>
-   <div id="obdVehiclePicker" class="obd-vehicle-picker" hidden>
-     <label for="obdVehicleProfile">Selecciona el vehículo para conectar</label>
-     <select id="obdVehicleProfile" class="obd-profile-select" aria-label="Seleccionar vehículo">
-       <option value="">Selecciona vehículo…</option>
-       <option value="deepal-s05-pro">Deepal S05 Pro</option>
-       <option value="tesla-model3-2026-sr">Tesla Model 3 2026 · Standard Range</option>
-       <option value="tesla-model3-2026-lr">Tesla Model 3 2026 · Long Range</option>
-     </select>
-   </div>
    <div id="obdTestPanel" class="obd-test-panel" aria-hidden="true">
      <div class="obd-test-head"><span>DIAGNÓSTICO OBD · PANEL DE TEST</span><button id="obdTestClose" class="muted" type="button">Cerrar</button></div>
      <div class="obd-test-grid">
@@ -208,6 +207,35 @@
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
      <div class="settings-head"><h2 id="settingsTitle">Funciones extra</h2><button id="settingsClose" class="muted" type="button">Volver al cockpit</button></div>
+     <div class="settings-group">
+       <h3>SEÑALES EN EL SENTIDO DE MARCHA</h3>
+       <p class="settings-help">Elige cuántas señales próximas se muestran delante de tu vehículo. El cambio se aplica inmediatamente y se conserva en este dispositivo.</p>
+       <label class="settings-help" for="upcomingSignsCount">Número de señales visibles</label>
+       <select id="upcomingSignsCount" class="settings-select">
+         <option value="0">No mostrar señales</option>
+         <option value="1">Mostrar 1 señal</option>
+         <option value="2" selected>Mostrar 2 señales (predeterminado)</option>
+       </select>
+       <label class="settings-help" for="orientationMode" style="display:block;margin-top:12px;">Orientación de pantalla</label>
+       <select id="orientationMode" class="settings-select">
+         <option value="landscape" selected>Apaisado (predeterminado)</option>
+         <option value="free">Libre (según el dispositivo)</option>
+       </select>
+       <div id="orientationStatus" class="settings-status" role="status" aria-live="polite">Se intentará mantener la pantalla en apaisado. La compatibilidad depende del navegador y del sistema.</div>
+     </div>
+     <div class="settings-group" id="obdConnectionSettings">
+       <h3>CONEXIÓN OBD · Vgate iCar Pro 2S BLE</h3>
+       <p class="settings-help">Configura el vehículo y autoriza el adaptador una sola vez. EV Cockpit guardará el dispositivo autorizado e intentará reconectarse automáticamente cada vez que abras la aplicación.</p>
+       <label class="settings-help" for="obdVehicleProfile">Vehículo</label>
+       <select id="obdVehicleProfile" class="settings-select" aria-label="Seleccionar vehículo OBD">
+         <option value="deepal-s05-pro">Deepal S05 Pro</option>
+         <option value="tesla-model3-2026-sr">Tesla Model 3 2026 · Standard Range</option>
+         <option value="tesla-model3-2026-lr">Tesla Model 3 2026 · Long Range</option>
+       </select>
+       <button id="obdSetupBtn" type="button" style="width:100%;margin-top:10px;">Autorizar y conectar Vgate</button>
+       <div id="obdSetupStatus" class="settings-status" role="status" aria-live="polite">Aún no se ha configurado el adaptador. La primera autorización se realiza aquí.</div>
+       <p class="settings-help settings-warning">La reconexión automática requiere que el navegador conserve el permiso Bluetooth (getDevices). Si el navegador no ofrece esta función o revoca el permiso, será necesario volver a autorizarlo desde este apartado. No se volverá a solicitar en cada apertura cuando el permiso siga vigente.</p>
+     </div>
      <div class="settings-group">
        <h3>DIAGNÓSTICO OBD</h3>
        <p class="settings-help">Abre el panel técnico para consultar el estado BLE, las respuestas RAW del vehículo y copiar el registro que necesitamos para revisar la conexión.</p>
