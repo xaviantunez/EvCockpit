@@ -103,7 +103,7 @@
       btn.classList.toggle('connected', !!connected && !state.connecting);
       btn.classList.toggle('connecting', !!state.connecting);
       btn.setAttribute('aria-label', state.connecting ? 'Conectando al adaptador OBD' : (connected ? 'OBD conectado. Pulsar para desconectar' : 'OBD desconectado. Abrir configuración para autorizar el Vgate'));
-      btn.setAttribute('aria-expanded', String(!connected && !state.connecting && !el('obdVehiclePicker')?.hidden));
+      btn.setAttribute('aria-expanded', 'false');
     }
   }
 
@@ -466,7 +466,7 @@
 
   async function copyLog() {
     const content = [
-      'EV Cockpit V32 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      'EV Cockpit V35 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
       `Adapter profile: ${adapterProfile().label}`, `Phone platform: ${detectPhonePlatform()}`, `BLE advertised name: ${state.device?.name || 'no informado'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
@@ -567,7 +567,6 @@
       const devices = await navigator.bluetooth.getDevices();
       const savedId = localStorage.getItem(STORED_DEVICE_KEY);
       let device = savedId ? devices.find(item => item.id === savedId) : null;
-      if (!device && !savedId && devices.length === 1) device = devices[0];
       if (!device) {
         const message = savedId
           ? 'No se encuentra el Vgate autorizado. Comprueba que esté encendido y vuelve a autorizarlo desde aquí.'
@@ -636,7 +635,7 @@
     if (version) { const tap = () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } }; version.addEventListener('click', tap); version.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tap(); } }); }
     if (!navigator.bluetooth) { renderStatus('BLE no disponible aquí', false); setSetupStatus('Web Bluetooth no está disponible en este navegador.'); } else renderStatus('OBD sin conectar', false);
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
-    addLog(`V32: plataforma detectada ${detectPhonePlatform()}; perfil ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
+    addLog(`V35: plataforma detectada ${detectPhonePlatform()}; perfil ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
     addLog('El nombre mostrado en los ajustes Bluetooth del teléfono puede diferir del nombre anunciado por BLE. Se conserva el dispositivo realmente seleccionado en el selector del navegador; no se fuerza IOS-Vlink ni Android-Vlink.');
     addLog('Tesla CAN: no se lanzan PIDs ni tramas sin confirmar primero compatibilidad y mapa de señales.');
     attemptRememberedDeviceReconnect();
