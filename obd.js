@@ -98,11 +98,11 @@
     updateTestPanel();
     const btn = el('obdConnectBtn');
     if (btn) {
-      btn.textContent = state.connecting ? 'Conectando…' : (connected ? 'OBD CONECTADO · DESCONECTAR' : 'OBD DESCONECTADO');
+      btn.textContent = state.connecting ? 'OBD CONECTANDO…' : (connected ? 'OBD CONECTADO · DESCONECTAR' : 'OBD · CONFIGURAR EN AJUSTES');
       btn.disabled = state.connecting;
       btn.classList.toggle('connected', !!connected && !state.connecting);
       btn.classList.toggle('connecting', !!state.connecting);
-      btn.setAttribute('aria-label', state.connecting ? 'Conectando al adaptador OBD' : (connected ? 'OBD conectado. Pulsar para desconectar' : 'OBD desconectado. Pulsar para seleccionar vehículo'));
+      btn.setAttribute('aria-label', state.connecting ? 'Conectando al adaptador OBD' : (connected ? 'OBD conectado. Pulsar para desconectar' : 'OBD desconectado. Abrir configuración para autorizar el Vgate'));
       btn.setAttribute('aria-expanded', String(!connected && !state.connecting && !el('obdVehiclePicker')?.hidden));
     }
   }
@@ -398,6 +398,7 @@
       state.rx.addEventListener('characteristicvaluechanged', onNotification);
       state.connected = true;
       state.connecting = false;
+      setSetupStatus(`Vgate autorizado y conectado: ${device.name || 'adaptador BLE'}. Se intentará reconectar automáticamente en las próximas aperturas.`);
       if (window.EVCockpitSheets) window.EVCockpitSheets.beginSession({ vehicle: profile().label, adapter: adapterProfile().label });
       renderStatus(`Conectado: ${device.name || 'Vgate BLE'}`, true);
       addLog(`BLE conectado · nombre anunciado: ${device.name || 'no informado'} · plataforma: ${detectPhonePlatform()} · servicio ${state.service.uuid} · RX ${state.rx.uuid} · TX ${state.tx.uuid}`);
@@ -416,6 +417,7 @@
       }
       updateTestPanel();
     } catch (error) {
+      setSetupStatus(`No se pudo conectar: ${error.message || error}. Comprueba que el Vgate esté encendido y vuelve a intentarlo desde Configuración.`);
       addLog(`CONEXIÓN FALLIDA: ${error.message || error}`);
       renderStatus(error.name === 'NotFoundError' ? 'No se seleccionó adaptador' : 'No se pudo conectar', false);
       await cleanup(true);
@@ -550,41 +552,68 @@
     return false;
   }
 
+  function setSetupStatus(message) {
+    setText('obdSetupStatus', message);
+  }
+
   async function attemptRememberedDeviceReconnect() {
     if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') {
-      addLog('V32: este Chrome no ofrece recuperación de dispositivos BLE autorizados; se mantiene conexión manual.');
+      const message = 'Este navegador no permite recuperar permisos BLE guardados. Si aún no lo has hecho, autoriza el Vgate desde este apartado; puede ser necesario repetirlo al abrir la app.';
+      addLog('V35: getDevices() no está disponible; no se puede garantizar reconexión automática.');
+      setSetupStatus(message);
       return;
     }
     try {
       const devices = await navigator.bluetooth.getDevices();
       const savedId = localStorage.getItem(STORED_DEVICE_KEY);
       let device = savedId ? devices.find(item => item.id === savedId) : null;
-      if (!device && devices.length === 1) device = devices[0];
+      if (!device && !savedId && devices.length === 1) device = devices[0];
       if (!device) {
-        addLog(`V32: ${devices.length} dispositivo(s) BLE autorizado(s); selecciona el Vgate con el botón OBD.`);
+        const message = savedId
+          ? 'No se encuentra el Vgate autorizado. Comprueba que esté encendido y vuelve a autorizarlo desde aquí.'
+          : 'OBD pendiente de configuración. Pulsa «Autorizar y conectar Vgate» una sola vez.';
+        addLog(`V35: no se encontró el adaptador guardado entre ${devices.length} dispositivo(s) autorizado(s).`);
+        setSetupStatus(message);
         return;
       }
-      addLog(`V32: intentando recuperar el dispositivo autorizado ${device.name || 'BLE sin nombre'} sin abrir el selector.`);
+      setSetupStatus(`Vgate ${device.name || 'autorizado'} recordado. Reconectando automáticamente…`);
+      addLog(`V35: reconexión automática al dispositivo autorizado ${device.name || 'BLE sin nombre'}.`);
       await connect(device);
     } catch (error) {
-      addLog(`V32: reconexión automática no disponible (${error.message || error}); utiliza el botón OBD para seleccionar el Vgate.`);
+      setSetupStatus(`No se pudo reconectar automáticamente: ${error.message || error}. Abre este apartado para volver a autorizarlo.`);
+      addLog(`V35: reconexión automática no disponible: ${error.message || error}`);
     }
   }
 
   function init() {
     if (!applyPlatformOBDCompatibility()) return;
     const selector = el('obdVehicleProfile');
-    if (selector) selector.addEventListener('change', async () => {
-      const nextId = selector.value;
-      if (!VEHICLES[nextId] || state.connected || state.connecting) return;
-      await changeVehicle(nextId);
-      showVehiclePicker(false);
-      connect();
+    if (selector) {
+      selector.value = state.profileId;
+      selector.addEventListener('change', async () => {
+        const nextId = selector.value;
+        if (!VEHICLES[nextId] || state.connected || state.connecting) return;
+        await changeVehicle(nextId);
+        setSetupStatus(`Perfil guardado: ${profile().label}. Pulsa «Autorizar y conectar Vgate» para vincular el adaptador.`);
+      });
+    }
+    const setupBtn = el('obdSetupBtn');
+    if (setupBtn) setupBtn.addEventListener('click', async () => {
+      if (state.connected) {
+        setSetupStatus('El Vgate ya está conectado.');
+        return;
+      }
+      setSetupStatus('Selecciona el Vgate en la ventana Bluetooth del navegador…');
+      await connect();
     });
     const connectBtn = el('obdConnectBtn');
     if (connectBtn) connectBtn.addEventListener('click', () => {
-      if (state.connected) { showVehiclePicker(false); cleanup(true); }
-      else if (!state.connecting) showVehiclePicker(!!el('obdVehiclePicker')?.hidden);
+      if (state.connected) cleanup(true);
+      else {
+        const overlay = el('settingsOverlay');
+        overlay?.classList.add('visible');
+        requestAnimationFrame(() => el('obdConnectionSettings')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      }
     });
     const copyBtn = el('obdCopyBtn'); if (copyBtn) copyBtn.addEventListener('click', copyLog);
     const clearBtn = el('obdClearBtn'); if (clearBtn) clearBtn.addEventListener('click', () => clearDiagnosticLog(true));
@@ -605,7 +634,7 @@
     const version = el('appVersion');
     let taps = 0, tapTimer = null;
     if (version) { const tap = () => { taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800); if (taps >= 5) { taps = 0; toggleTestPanel(); } }; version.addEventListener('click', tap); version.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tap(); } }); }
-    if (!navigator.bluetooth) renderStatus('BLE no disponible aquí', false); else renderStatus('OBD sin conectar', false);
+    if (!navigator.bluetooth) { renderStatus('BLE no disponible aquí', false); setSetupStatus('Web Bluetooth no está disponible en este navegador.'); } else renderStatus('OBD sin conectar', false);
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
     addLog(`V32: plataforma detectada ${detectPhonePlatform()}; perfil ${adapterProfile().label}; perfiles Deepal S05 Pro y Tesla Model 3 2026 SR/LR.`);
     addLog('El nombre mostrado en los ajustes Bluetooth del teléfono puede diferir del nombre anunciado por BLE. Se conserva el dispositivo realmente seleccionado en el selector del navegador; no se fuerza IOS-Vlink ni Android-Vlink.');
