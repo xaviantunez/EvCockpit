@@ -40,6 +40,13 @@
     'tesla-model3-2026-lr': { label: 'Tesla Model 3 2026 · Long Range', family: 'tesla' }
   };
   const DID = { soc: '22F22F', socFallback: '22F231', voltage: '22F228', current: '22F229' };
+  const TRIP_CONSUMPTION_SCHEMA = '2';
+  const tripConsumptionSchemaValid = localStorage.getItem('evcockpit_obd_trip_schema') === TRIP_CONSUMPTION_SCHEMA;
+  if (!tripConsumptionSchemaValid) {
+    localStorage.setItem('evcockpit_obd_trip_energy_kwh', '0');
+    localStorage.setItem('evcockpit_obd_trip_distance_km', '0');
+    localStorage.setItem('evcockpit_obd_trip_schema', TRIP_CONSUMPTION_SCHEMA);
+  }
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const storedProfile = localStorage.getItem('evcockpit_vehicle_profile');
@@ -51,8 +58,8 @@
     adapterProfileId: 'vgate-icar-pro-2s',
     adapter: { elm: '—', protocol: '—', protocolNumber: '—', canStatus: 'No comprobado' },
     raw: { soc: null, socAlt: null, voltage: null, current: null },
-    telemetry: { socPct: null, socSource: '', voltageV: null, currentA: null, powerKw: null, instantKwh100: null, averageKwh100: null, speedKmh: 0, energyKWh: Number(localStorage.getItem('evcockpit_obd_trip_energy_kwh') || 0) || 0, distanceKm: Number(localStorage.getItem('evcockpit_obd_trip_distance_km') || 0) || 0 },
-    lastPowerSampleAt: null, lastPowerKw: null, lastSpeedKmh: null,
+    telemetry: { socPct: null, socSource: '', voltageV: null, currentA: null, powerKw: null, instantKwh100: null, averageKwh100: null, speedKmh: 0, energyKWh: tripConsumptionSchemaValid ? (Number(localStorage.getItem('evcockpit_obd_trip_energy_kwh') || 0) || 0) : 0, distanceKm: tripConsumptionSchemaValid ? (Number(localStorage.getItem('evcockpit_obd_trip_distance_km') || 0) || 0) : 0 },
+    lastPowerSampleAt: null, lastPowerKw: null, lastSpeedKmh: null, lastGpsTripDistanceKm: null,
     responseStats: { positive: 0, negative: 0, noResponse: 0 }
   };
 
@@ -286,24 +293,43 @@
     const value = Number.parseFloat(el('speedNum')?.textContent || '0');
     return Number.isFinite(value) && value >= 0 ? value : 0;
   }
-  function persistTripEnergy() {
-    try { localStorage.setItem('evcockpit_obd_trip_energy_kwh', String(state.telemetry.energyKWh)); localStorage.setItem('evcockpit_obd_trip_distance_km', String(state.telemetry.distanceKm)); } catch (_) {}
+  function currentGpsTripDistanceKm() {
+    const meters = Number(localStorage.getItem('pwa_dist') || 0);
+    return Number.isFinite(meters) && meters >= 0 ? meters / 1000 : 0;
   }
-  function integrateTripConsumption(powerKw, speedKmh, timestamp) {
+  function persistTripEnergy() {
+    try {
+      localStorage.setItem('evcockpit_obd_trip_energy_kwh', String(state.telemetry.energyKWh));
+      localStorage.setItem('evcockpit_obd_trip_distance_km', String(state.telemetry.distanceKm));
+      localStorage.setItem('evcockpit_obd_trip_schema', TRIP_CONSUMPTION_SCHEMA);
+    } catch (_) {}
+  }
+  function integrateTripConsumption(powerKw, timestamp) {
+    const gpsDistanceKm = currentGpsTripDistanceKm();
     const previousAt = state.lastPowerSampleAt;
-    if (previousAt !== null && state.lastPowerKw !== null && state.lastSpeedKmh !== null) {
+    const previousGpsDistanceKm = state.lastGpsTripDistanceKm;
+    if (previousAt !== null && state.lastPowerKw !== null && previousGpsDistanceKm !== null) {
       const elapsed = (timestamp - previousAt) / 1000;
-      if (elapsed > 0 && elapsed <= 8 && speedKmh >= 3 && state.lastSpeedKmh >= 3) {
-        const meanSpeed = (speedKmh + state.lastSpeedKmh) / 2;
+      const distanceDeltaKm = gpsDistanceKm - previousGpsDistanceKm;
+      if (distanceDeltaKm < -0.001) {
+        state.telemetry.energyKWh = 0;
+        state.telemetry.distanceKm = 0;
+        persistTripEnergy();
+      } else if (elapsed > 0 && elapsed <= 8 && distanceDeltaKm >= 0 && distanceDeltaKm <= 0.20) {
+        // Positive pack power = energy drawn from the battery; negative = regeneration.
+        // Count energy even while stationary, but only add distance when the GPS odometer advances.
         const meanPower = (powerKw + state.lastPowerKw) / 2;
-        state.telemetry.distanceKm += meanSpeed * elapsed / 3600;
         state.telemetry.energyKWh += meanPower * elapsed / 3600;
+        state.telemetry.distanceKm += distanceDeltaKm;
         persistTripEnergy();
       }
     }
-    state.lastPowerSampleAt = timestamp; state.lastPowerKw = powerKw; state.lastSpeedKmh = speedKmh;
-    state.telemetry.speedKmh = speedKmh;
-    state.telemetry.averageKwh100 = state.telemetry.distanceKm >= 0.05 ? state.telemetry.energyKWh / state.telemetry.distanceKm * 100 : null;
+    state.lastPowerSampleAt = timestamp;
+    state.lastPowerKw = powerKw;
+    state.lastGpsTripDistanceKm = gpsDistanceKm;
+    state.telemetry.speedKmh = currentSpeedKmh();
+    state.telemetry.averageKwh100 = state.telemetry.distanceKm >= 0.05
+      ? state.telemetry.energyKWh / state.telemetry.distanceKm * 100 : null;
   }
   function renderBatteryTelemetry() {
     const t = state.telemetry;
@@ -319,7 +345,7 @@
   }
   function resetTripConsumption() {
     state.telemetry.energyKWh = 0; state.telemetry.distanceKm = 0; state.telemetry.averageKwh100 = null; state.telemetry.instantKwh100 = null;
-    state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null;
+    state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null; state.lastGpsTripDistanceKm = currentGpsTripDistanceKm();
     persistTripEnergy(); renderBatteryTelemetry(); addLog('Consumo medio OBD reiniciado junto con los contadores del viaje.');
   }
   async function pollDeepal() {
@@ -341,12 +367,12 @@
       const voltageV = voltageRaw === null ? null : voltageRaw / 10;
       const currentA = currentRaw === null ? null : (currentRaw - 6015) / 10;
       const plausible = voltageV !== null && voltageV >= 100 && voltageV <= 500 && currentA !== null && currentA >= -650 && currentA <= 650;
-      const powerKw = plausible ? -(voltageV * currentA) / 1000 : null;
+      const powerKw = plausible ? (voltageV * currentA) / 1000 : null;
       state.telemetry.socPct = socPct; state.telemetry.socSource = socSource;
       state.telemetry.voltageV = voltageV; state.telemetry.currentA = currentA; state.telemetry.powerKw = powerKw;
       state.lastRead = Date.now();
-      if (powerKw !== null) integrateTripConsumption(powerKw, currentSpeedKmh(), state.lastRead);
-      else { state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null; }
+      if (powerKw !== null) integrateTripConsumption(powerKw, state.lastRead);
+      else { state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null; state.lastGpsTripDistanceKm = null; }
       renderBatteryTelemetry();
       const validDids = [];
       if (socPct !== null) validDids.push(socSource === 'F231' ? 'soc_f231' : 'soc_f22f');
@@ -433,7 +459,7 @@
     setText('obdSoc', '—'); setText('obdInstant', '—'); setText('obdAverage', '—');
     setText('obdRawSoc', 'F22F · sin lectura'); setText('obdRawSocAlt', 'F231 · no consultado'); setText('obdRawVoltage', 'F228 · tensión raw: —'); setText('obdRawCurrent', 'F229 · corriente raw: —');
     state.raw = { soc: null, socAlt: null, voltage: null, current: null };
-    state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null;
+    state.lastPowerSampleAt = null; state.lastPowerKw = null; state.lastSpeedKmh = null; state.lastGpsTripDistanceKm = null;
   }
 
   async function changeVehicle(nextId) {
@@ -446,7 +472,7 @@
     const selector = el('obdVehicleProfile');
     if (selector) selector.value = nextId;
     setText('obdSoc', '—'); setText('obdInstant', '—'); setText('obdAverage', '—');
-    state.telemetry.socPct = null; state.telemetry.voltageV = null; state.telemetry.currentA = null; state.telemetry.powerKw = null; state.lastPowerSampleAt = null;
+    state.telemetry.socPct = null; state.telemetry.voltageV = null; state.telemetry.currentA = null; state.telemetry.powerKw = null; state.lastPowerSampleAt = null; state.lastGpsTripDistanceKm = null;
     renderBatteryTelemetry();
     setText('obdUpdated', isTesla() ? 'Perfil Tesla seleccionado · CAN por validar' : 'Perfil Deepal seleccionado');
     renderStatus(`Perfil: ${profile().label} · conecta el Vgate`, false);
@@ -455,7 +481,7 @@
 
   async function copyLog() {
     const content = [
-      'EV Cockpit V35 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
+      'EV Cockpit V37 · BLE OBD diagnóstico', `Vehicle: ${profile().label}`,
       `Adapter profile: ${adapterProfile().label}`, `Phone platform: ${detectPhonePlatform()}`, `BLE advertised name: ${state.device?.name || 'no informado'}`, `Connected: ${state.connected}`,
       `ELM: ${state.adapter.elm}`, `Protocol: ${state.adapter.protocol} (${state.adapter.protocolNumber})`,
       `CAN status: ${state.adapter.canStatus}`,
@@ -468,7 +494,7 @@
       `Pack voltage: ${state.telemetry.voltageV ?? '—'} V`, `Pack current: ${state.telemetry.currentA ?? '—'} A`,
       `Pack power: ${state.telemetry.powerKw ?? '—'} kW`, `Instant consumption: ${state.telemetry.instantKwh100 ?? '—'} kWh/100km`,
       `Average consumption: ${state.telemetry.averageKwh100 ?? '—'} kWh/100km`,
-      `Trip energy: ${state.telemetry.energyKWh.toFixed(4)} kWh`, `Trip distance: ${state.telemetry.distanceKm.toFixed(4)} km`,
+      `Trip energy: ${state.telemetry.energyKWh.toFixed(4)} kWh`, `Trip distance (GPS odometer delta): ${state.telemetry.distanceKm.toFixed(4)} km`, `GPS trip odometer now: ${currentGpsTripDistanceKm().toFixed(4)} km`, `Average method: OBD pack power (positive discharge, negative regen), trapezoidal integration / GPS trip odometer delta; stationary energy included; gaps >8s excluded`,
       ...state.log
     ].join('\n');
     try {
@@ -548,7 +574,7 @@
   async function attemptRememberedDeviceReconnect() {
     if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') {
       const message = 'Este navegador no permite recuperar permisos BLE guardados. Si aún no lo has hecho, autoriza el Vgate desde este apartado; puede ser necesario repetirlo al abrir la app.';
-      addLog('V35: getDevices() no está disponible; no se puede garantizar reconexión automática.');
+      addLog('V37: getDevices() no está disponible; no se puede garantizar reconexión automática.');
       setSetupStatus(message);
       return;
     }

@@ -222,9 +222,12 @@ function updateTripUI() {
   const mins = Math.floor(tripSeconds / 60).toString().padStart(2, '0');
   const secs = (tripSeconds % 60).toString().padStart(2, '0');
 
-  document.getElementById('distVal').textContent = `${km.toFixed(1)} km`;
-  document.getElementById('avgVal').textContent = `${avg} km/h`;
-  document.getElementById('timeVal').textContent = `${mins}:${secs}`;
+  const distEl = document.getElementById('distVal');
+  const avgEl = document.getElementById('avgVal');
+  const timeEl = document.getElementById('timeVal');
+  if (distEl) distEl.textContent = `${km.toFixed(1)} km`;
+  if (avgEl) avgEl.textContent = `${avg} km/h`;
+  if (timeEl) timeEl.textContent = `${mins}:${secs}`;
 }
 
 function resetTrip() {
