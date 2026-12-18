@@ -53,12 +53,14 @@
     .sign-distance { color: #D7E2F0; font-size: 10px; font-weight: 800; white-space: nowrap; }
     .upcoming-empty { color: #8FA3BF; font-size: 10px; line-height: 1.3; text-align: center; width: 100%; padding: 4px; }
     .btn-group { display: flex; gap: 6px; }
-    .obd-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; align-items:center; background:#101923; border:1px solid #263648; border-radius:10px; padding:6px 8px; margin:0 0 5px; }
+    .obd-strip { display:flex; flex-direction:column; align-items:stretch; gap:12px; width:155px; min-width:140px; max-width:180px; background:#101923; border:1px solid #263648; border-radius:16px; padding:14px; margin:0; }
+    .battery-col .obd-cell { text-align:left; }
+    .battery-col .obd-value { white-space:normal; overflow-wrap:anywhere; font-size:clamp(13px,1.35vw,17px); }
     .obd-unavailable-notice { display:none; margin:0 0 5px; padding:7px 10px; border:1px solid #8B5A24; border-radius:9px; background:#2A2118; color:#FFD9A8; font-size:10px; line-height:1.35; text-align:center; }
     .obd-unavailable-notice.visible { display:block; }
         .obd-profile-label { color:#8FA3BF; font-size:9px; font-weight:800; white-space:nowrap; }
     .obd-profile-select { min-width:0; max-width:78%; background:#1b2a3a; color:#EAF3FF; border:1px solid #40566d; border-radius:7px; padding:5px 7px; font-size:10px; font-weight:700; }
-    .obd-cell { min-width:0; text-align:center; }
+    .obd-cell { min-width:0; text-align:left; }
     .obd-label { color:#8FA3BF; font-size:9px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
     .obd-value { color:#EAF3FF; font-size:17px; font-weight:800; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.08; }
     .obd-vehicle-picker { grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:5px 2px 1px; border-top:1px solid #263648; }
@@ -78,16 +80,9 @@
     .obd-log { max-height:115px; overflow:auto; white-space:pre-wrap; font:9px/1.35 ui-monospace,monospace; color:#B8C7D9; background:#05090e; padding:6px; border-radius:6px; margin-top:6px; }
     .obd-test-actions { display:flex; gap:6px; flex-wrap:wrap; }
     .obd-test-actions button { padding:5px 8px; font-size:9px; }
-    /* En apaisado, las tres métricas OBD comparten una única banda. */
-    @media (orientation: landscape) and (min-width: 600px) {
-      .obd-strip {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 8px;
-        padding: 5px 9px;
-      }
-      .obd-test-panel { grid-column: 1 / -1; }
-    }
-    @media (max-width:520px) { .obd-strip { margin-bottom:5px; } .obd-label { font-size:7px; } }
+    /* El bloque de batería ocupa la antigua columna del ordenador de viaje. */
+    @media (orientation: landscape) and (min-width: 600px) { .battery-col { flex:0 0 155px; } }
+    @media (max-width:520px) { .battery-col { grid-column:1 / -1; grid-row:2; flex-direction:row; width:100%; max-width:none; min-width:0; gap:6px; padding:8px; } .battery-col .obd-cell { flex:1; text-align:center; } .battery-col .obd-value { font-size:clamp(11px,3vw,15px); } .obd-label { font-size:7px; } }
 
     .update-banner { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 9999; display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #172536; border: 1px solid #20D9FF; border-radius: 14px; box-shadow: 0 6px 24px #0009; color: #fff; font-size: 13px; }
     .update-banner.visible { display: flex; }
@@ -137,37 +132,14 @@
  <span id="gpsStatus" style="font-size:11px; color:#FFAB40; font-weight:700;">Iniciando GPS...</span>
  <span id="roadName" class="road-name">Localizando vía...</span>
  <div class="btn-group">
- <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V36; cinco pulsaciones para diagnóstico" title="EV Cockpit V36 · cinco pulsaciones para diagnóstico">V36</span>
+ <span id="appVersion" class="app-version" role="button" tabindex="0" aria-label="Versión V37; cinco pulsaciones para diagnóstico" title="EV Cockpit V36 · cinco pulsaciones para diagnóstico">V36</span>
  <button id="fullscreenExitBtn" class="fullscreen-exit" type="button" aria-label="Salir de pantalla completa">↙ Ventana</button>
  <button id="settingsBtn" type="button" class="muted" aria-label="Configuración">⚙</button>
  </div>
  </div>
 
  <div class="main">
- <div class="trip-col">
- <div><div class="metric-label">DISTANCIA</div><div id="distVal" class="metric-val">0.0 km</div></div>
- <div><div class="metric-label">VEL. MEDIA</div><div id="avgVal" class="metric-val">0 km/h</div></div>
- <div><div class="metric-label">TIEMPO</div><div id="timeVal" class="metric-val">00:00</div></div>
- </div>
-
- <div class="speed-box">
- <div id="speedNum" class="speed-num">—</div>
- <div style="color:#8FA3BF; font-weight:700; font-size:13px;">km/h</div>
- <div id="speedWarning" class="speed-warning" role="status"></div>
- 
- </div>
-
- <div class="signs-col">
- <div class="limit-box">
- <div id="limitSign" class="limit-sign unavailable" aria-hidden="true">—</div>
- <div id="limitCaption" class="limit-caption">Límite no disponible</div>
- </div>
- <div id="radarBox" class="radar-alert">📷 RADAR -- m</div>
- <div class="upcoming-title">PRÓXIMAS SEÑALES</div>
- <div id="upcomingBox" class="upcoming-signs" aria-label="Próximas señales de tráfico"></div>
- </div>
- </div>
-<section class="obd-strip" aria-label="Telemetría OBD del vehículo">
+ <section class="obd-strip battery-col" aria-label="Telemetría OBD del vehículo">
    <div class="obd-cell"><div class="obd-label">BATERÍA · SOC</div><div id="obdSoc" class="obd-value">—</div></div>
    <div class="obd-cell"><div class="obd-label">CONSUMO INST.</div><div id="obdInstant" class="obd-value">—</div></div>
    <div class="obd-cell"><div class="obd-label">CONSUMO MEDIO</div><div id="obdAverage" class="obd-value">—</div></div>
@@ -188,6 +160,25 @@
      <pre id="obdLog" class="obd-log">Esperando conexión…</pre>
    </div>
  </section>
+
+ <div class="speed-box">
+ <div id="speedNum" class="speed-num">—</div>
+ <div style="color:#8FA3BF; font-weight:700; font-size:13px;">km/h</div>
+ <div id="speedWarning" class="speed-warning" role="status"></div>
+ 
+ </div>
+
+ <div class="signs-col">
+ <div class="limit-box">
+ <div id="limitSign" class="limit-sign unavailable" aria-hidden="true">—</div>
+ <div id="limitCaption" class="limit-caption">Límite no disponible</div>
+ </div>
+ <div id="radarBox" class="radar-alert">📷 RADAR -- m</div>
+ <div class="upcoming-title">PRÓXIMAS SEÑALES</div>
+ <div id="upcomingBox" class="upcoming-signs" aria-label="Próximas señales de tráfico"></div>
+ </div>
+ </div>
+
  <div id="obdUnavailableNotice" class="obd-unavailable-notice" role="status" aria-live="polite" hidden></div>
  <div id="settingsOverlay" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
    <div class="settings-panel">
