@@ -315,7 +315,9 @@
         state.telemetry.energyKWh = 0;
         state.telemetry.distanceKm = 0;
         persistTripEnergy();
-      } else if (elapsed > 0 && elapsed <= 8 && distanceDeltaKm > 0 && distanceDeltaKm <= 0.20) {
+      } else if (elapsed > 0 && elapsed <= 8 && distanceDeltaKm >= 0 && distanceDeltaKm <= 0.20) {
+        // Positive pack power = energy drawn from the battery; negative = regeneration.
+        // Count energy even while stationary, but only add distance when the GPS odometer advances.
         const meanPower = (powerKw + state.lastPowerKw) / 2;
         state.telemetry.energyKWh += meanPower * elapsed / 3600;
         state.telemetry.distanceKm += distanceDeltaKm;
@@ -365,7 +367,7 @@
       const voltageV = voltageRaw === null ? null : voltageRaw / 10;
       const currentA = currentRaw === null ? null : (currentRaw - 6015) / 10;
       const plausible = voltageV !== null && voltageV >= 100 && voltageV <= 500 && currentA !== null && currentA >= -650 && currentA <= 650;
-      const powerKw = plausible ? -(voltageV * currentA) / 1000 : null;
+      const powerKw = plausible ? (voltageV * currentA) / 1000 : null;
       state.telemetry.socPct = socPct; state.telemetry.socSource = socSource;
       state.telemetry.voltageV = voltageV; state.telemetry.currentA = currentA; state.telemetry.powerKw = powerKw;
       state.lastRead = Date.now();
@@ -492,7 +494,7 @@
       `Pack voltage: ${state.telemetry.voltageV ?? '—'} V`, `Pack current: ${state.telemetry.currentA ?? '—'} A`,
       `Pack power: ${state.telemetry.powerKw ?? '—'} kW`, `Instant consumption: ${state.telemetry.instantKwh100 ?? '—'} kWh/100km`,
       `Average consumption: ${state.telemetry.averageKwh100 ?? '—'} kWh/100km`,
-      `Trip energy: ${state.telemetry.energyKWh.toFixed(4)} kWh`, `Trip distance (GPS odometer delta): ${state.telemetry.distanceKm.toFixed(4)} km`, `GPS trip odometer now: ${currentGpsTripDistanceKm().toFixed(4)} km`, `Average method: trapezoidal pack power / exact GPS odometer delta; gaps >8s excluded`,
+      `Trip energy: ${state.telemetry.energyKWh.toFixed(4)} kWh`, `Trip distance (GPS odometer delta): ${state.telemetry.distanceKm.toFixed(4)} km`, `GPS trip odometer now: ${currentGpsTripDistanceKm().toFixed(4)} km`, `Average method: OBD pack power (positive discharge, negative regen), trapezoidal integration / GPS trip odometer delta; stationary energy included; gaps >8s excluded`,
       ...state.log
     ].join('\n');
     try {
